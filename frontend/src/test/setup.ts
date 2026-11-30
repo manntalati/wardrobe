@@ -7,4 +7,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   window.history.replaceState(null, '', '/');
+  try {
+    window.localStorage.clear();
+  } catch {
+    // ignore
+  }
 });

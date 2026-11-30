@@ -7,7 +7,7 @@ const UPLOADED_AT = new Date('2026-11-30T18:32:00Z');
 
 describe('POST /api/photos', () => {
   it('stores the file and returns 201 with the photo', async () => {
-    const { app, storage, photos } = buildTestApp({ now: () => UPLOADED_AT });
+    const { app, storage, photos } = buildTestApp({ now: () => UPLOADED_AT, ai: null });
 
     const res = await request(app)
       .post('/api/photos')
@@ -175,7 +175,7 @@ describe('GET /api/categories/:id/photos', () => {
 
   it('returns the category photos newest first', async () => {
     let clock = Date.parse('2026-11-30T18:00:00Z');
-    const { app } = buildTestApp({ now: () => new Date((clock += 60_000)) });
+    const { app } = buildTestApp({ now: () => new Date((clock += 60_000)), ai: null });
     const upload = (categoryId: string) =>
       request(app)
         .post('/api/photos')
@@ -196,11 +196,13 @@ describe('GET /api/categories/:id/photos', () => {
           id: 'photo_125',
           url: 'https://storage.example.com/photos/photo_125.png',
           uploaded_at: '2026-11-30T18:03:00.000Z',
+          description: null,
         },
         {
           id: 'photo_123',
           url: 'https://storage.example.com/photos/photo_123.png',
           uploaded_at: '2026-11-30T18:01:00.000Z',
+          description: null,
         },
       ],
     });
@@ -230,6 +232,7 @@ describe('GET /api/categories', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       categories: [
+        { id: 'bottoms', name: 'Bottoms', photo_count: 0 },
         { id: 'shoes', name: 'Shoes', photo_count: 1 },
         { id: 'tops', name: 'Tops', photo_count: 0 },
       ],

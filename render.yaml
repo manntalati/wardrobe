@@ -35,6 +35,11 @@ services:
         sync: false
       - key: AWS_SECRET_ACCESS_KEY
         sync: false
+      # Turns on photo tagging, outfit suggestions, trend research and shopping.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: OPEN_METEO_API_KEY # optional; see README
+        sync: false
 
 databases:
   - name: wardrobe-db

@@ -43,6 +43,38 @@ describe('createApiClient', () => {
     expect((form.get('file') as File).name).toBe('shirt.jpg');
   });
 
+  it('posts outfit requests as JSON', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, { outfits: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createApiClient('https://api.example.com').suggestOutfits({
+      latitude: 41.85,
+      longitude: -87.65,
+      occasion: 'work',
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.example.com/api/outfits/suggestions');
+    expect(init.method).toBe('POST');
+    expect(init.headers).toEqual({ Accept: 'application/json', 'Content-Type': 'application/json' });
+    expect(JSON.parse(init.body as string)).toEqual({ latitude: 41.85, longitude: -87.65, occasion: 'work' });
+  });
+
+  it('builds weather and place queries', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, {}))
+      .mockResolvedValueOnce(jsonResponse(200, { locations: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const client = createApiClient('https://api.example.com');
+
+    await client.getWeather({ latitude: 41.85, longitude: -87.65 });
+    expect(await client.searchPlaces('São Paulo')).toEqual([]);
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://api.example.com/api/weather?latitude=41.85&longitude=-87.65');
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('https://api.example.com/api/locations?query=S%C3%A3o+Paulo');
+  });
+
   it('turns API error bodies into ApiError', async () => {
     vi.stubGlobal(
       'fetch',

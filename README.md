@@ -1,32 +1,50 @@
 # Wardrobe
 
-Photograph your clothes and browse them by category. A React gallery with a category sidebar, backed by an Express API that stores images in S3 and metadata in Postgres.
+Photograph your clothes, and Wardrobe works as a stylist for the closet you already have:
 
-| Part     | Stack                                                    | Hosted on |
-| -------- | -------------------------------------------------------- | --------- |
-| Frontend | React 19, Vite, TypeScript                               | Vercel    |
-| Backend  | Node 22, Express 5, TypeScript, multer                   | Render    |
-| Storage  | AWS S3 (or any S3-compatible store); local disk for dev  |           |
-| Database | Postgres 16                                              | Render    |
-| CI/CD    | GitHub Actions: test on every PR, deploy on push to main |           |
+- **Closet:** browse photos by category. Claude looks at each upload and records what it is (type, colours, material, warmth, formality, seasons, style).
+- **Outfits:** pick a location and an occasion. Wardrobe checks today's weather and asks Claude for outfits made only from your own items, informed by this season's fashion trends.
+- **Shop:** suggestions for pieces that would add the most to your closet (gaps, pieces that unlock more outfits, trends that suit your style), with links to real products.
+
+| Part     | Stack                                                                | Hosted on |
+| -------- | -------------------------------------------------------------------- | --------- |
+| Frontend | React 19, Vite, TypeScript                                           | Vercel    |
+| Backend  | Node 22, Express 5, TypeScript, multer, sharp                        | Render    |
+| AI       | Claude API (`@anthropic-ai/sdk`), model `claude-opus-5-5` by default |           |
+| Weather  | Open-Meteo (forecasts and city search)                               |           |
+| Storage  | AWS S3 (or any S3-compatible store); local disk for dev              |           |
+| Database | Postgres 16                                                          | Render    |
+| CI/CD    | GitHub Actions: test on every PR, deploy on push to main             |           |
 
 ```
 wardrobe/
   frontend/                 React app
     src/api/client.ts       API client (reads VITE_API_BASE_URL)
-    src/App.tsx             Layout, data loading, URL state (?category=tops)
-    src/components/         CategoryNav, PhotoGrid, UploadPanel
+    src/App.tsx             Shell: section nav, categories, URL state (?view=outfits, ?category=tops)
+    src/views/              Closet, Outfits and Shop screens
+    src/components/         Gallery, upload, weather, location picker, trends
   backend/                  Express API
     migrations/             SQL migrations, applied in filename order
-    src/routes/             HTTP layer: parse the request, shape the response
-    src/services/           Business logic: validation, upload flow
+    src/routes/             HTTP layer: validate the request, shape the response
+    src/services/           Business logic: uploads, tagging, trends, outfits, shopping
     src/repositories/       Data access (Postgres)
     src/storage/            File storage (S3, local disk)
+    src/ai/                 Claude client, prompts and response schemas
+    src/weather/            Open-Meteo client
     test/                   API, unit and Postgres integration tests
   .github/workflows/        CI and deploys
   render.yaml               Render Blueprint (API + Postgres)
   docker-compose.yml        Local Postgres
 ```
+
+## How the stylist works
+
+1. **Tagging.** After an upload is saved, the API sends a downscaled copy of the photo to Claude in the background and stores the result in `photos.description` and `photos.attributes`. The upload response doesn't wait for this. Photos that were never tagged (uploaded while no key was set, or where tagging failed) are tagged the next time you ask for outfits or shopping ideas.
+2. **Trends.** Claude researches current everyday-fashion trends for the season and hemisphere with web search. The report is cached in `trend_reports` for 7 days per season, so most requests reuse it. If research fails, outfits are still suggested, just without trends.
+3. **Outfits.** Claude receives today's forecast (now, high/low, chance of rain or snow, wind), the tagged closet, the trend report and the occasion. It must pick items by ID from your closet. IDs it returns that don't exist in the closet are dropped. It also lists what the closet is missing for the day.
+4. **Shopping.** Claude searches the web for real products that fill gaps or bring in trends that suit your style. The API keeps only links that appeared in Claude's search results, so a made-up URL never reaches the page. Each suggestion also gets a store-search link as a fallback.
+
+Requests use Claude's server-side refusal fallback, structured outputs (tagging and outfits), and a validated "submit" tool after web research (trends and shopping).
 
 ## API
 
@@ -83,8 +101,67 @@ The image type comes from the file's bytes, not the client's `Content-Type` or f
 
 `404 category_not_found` if the category doesn't exist.
 
+### Weather and places
+
+- `GET /api/weather?latitude=41.85&longitude=-87.65` returns the current conditions and today's forecast, in both °C and °F. Responses are cached for 10 minutes per ~1 km.
+- `GET /api/locations?query=Chicago` returns up to 5 matching places (`name`, `region`, `country`, `latitude`, `longitude`).
+
+### Suggest outfits
+
+`POST /api/outfits/suggestions` with JSON:
+
+```json
+{ "latitude": 41.85, "longitude": -87.65, "occasion": "work", "notes": "walking a lot" }
+```
+
+`occasion` is one of `everyday` (default), `work`, `date_night`, `workout`, `formal_event`, `outdoors` or `travel`. `notes` is optional, up to 300 characters.
+
+`200 OK`
+
+```json
+{
+  "weather": { "current": { "temperature_f": 38, "conditions": "Overcast", "...": "..." }, "today": { "high_f": 39, "low_f": 31, "precipitation_chance_pct": 0 } },
+  "trends": { "season": "Fall 2026", "summary": "…", "researched_at": "…", "trends": [{ "name": "…", "description": "…", "how_to_wear": "…", "key_pieces": [], "source_urls": [] }] },
+  "outfits": [
+    {
+      "title": "Cozy earth tones",
+      "items": [{ "id": "photo_…", "category_id": "tops", "url": "https://…", "description": "Oatmeal knit sweater" }],
+      "why_it_works": "…",
+      "trend_connection": "…",
+      "styling_tip": "…"
+    }
+  ],
+  "missing_pieces": ["A warm, wind-resistant coat"],
+  "skipped_items": 0
+}
+```
+
+### Suggest pieces to buy
+
+`POST /api/shopping/suggestions` with JSON. Every field is optional:
+
+```json
+{ "latitude": 41.85, "longitude": -87.65, "budget": "50_150", "country": "United States", "notes": "a warm coat" }
+```
+
+`budget` is one of `any` (default), `under_50`, `50_150`, `150_300` or `over_300`. Send `latitude` and `longitude` together or not at all.
+
+The response has a `suggestions` list. Each suggestion has `name`, `category_id` (or `null`), `why`, `price_range`, `pairs_with` (closet items), `links` (`title`, `url`, `retailer`, `price`, taken only from search results) and `search_url`.
+
+| Status | `code`                | When                                                             |
+| ------ | --------------------- | ---------------------------------------------------------------- |
+| 400    | `invalid_request`     | Bad coordinates, occasion, budget, or notes too long             |
+| 422    | `not_enough_items`    | Fewer than 2 clothing items for outfits, or none for shopping    |
+| 429    | `rate_limited`        | More than `AI_REQUESTS_PER_HOUR` requests from one IP in an hour |
+| 502    | `weather_unavailable` | Open-Meteo failed or is over its quota                           |
+| 502    | `ai_*`                | Claude declined, returned something unusable, or errored         |
+| 503    | `ai_not_configured`   | `ANTHROPIC_API_KEY` isn't set                                    |
+
+Outfit requests usually take 10–30 seconds, and longer the first time each season while trends are researched. Shopping takes a minute or two because of the web searches.
+
 ### Also available
 
+- `GET /api/categories/:id/photos` also returns each photo's `description` (`null` until it has been tagged).
 - `GET /api/categories` returns `{ "categories": [{ "id": "tops", "name": "Tops", "photo_count": 6 }] }`. The sidebar uses it.
 - `GET /healthz` returns `200 {"status":"ok"}` when the database is reachable, and `503` when it isn't. Render uses it as the health check.
 
@@ -105,6 +182,17 @@ CREATE TABLE photos (
 );
 
 CREATE INDEX photos_category_id_uploaded_at_idx ON photos (category_id, uploaded_at DESC);
+
+-- Added by 003: what Claude saw in each photo, and cached trend research.
+ALTER TABLE photos ADD COLUMN description text, ADD COLUMN attributes jsonb, ADD COLUMN tagged_at timestamptz;
+
+CREATE TABLE trend_reports (
+  trend_report_id text        PRIMARY KEY,
+  season_key      text        NOT NULL,  -- e.g. 2026-winter-northern
+  report          jsonb       NOT NULL,
+  source_urls     jsonb       NOT NULL,
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
 ```
 
 Each photo belongs to exactly one category. The public storage URL lives in `url`, so the frontend loads images straight from storage and the API never proxies image bytes. Timestamps are `timestamptz` so they always come back as UTC.
@@ -128,6 +216,8 @@ cd frontend && npm install && npm run dev
 ```
 
 Open http://localhost:5173. The API runs on http://localhost:4000. With the default `STORAGE_DRIVER=local`, uploads are saved to `backend/uploads/` and served at `/uploads`, so you don't need AWS for development.
+
+To turn on the stylist features, put an Anthropic API key in `backend/.env` as `ANTHROPIC_API_KEY`. Without one, the closet works normally and the Outfits and Shop tabs explain that suggestions are off.
 
 ### Tests
 
@@ -164,6 +254,10 @@ CI always runs them against a Postgres service container.
 | `S3_PUBLIC_BASE_URL`                         | `https://<bucket>.s3.<region>.amazonaws.com` | Where objects are publicly readable, e.g. a CloudFront domain                      |
 | `S3_ENDPOINT`, `S3_FORCE_PATH_STYLE`         | unset                                       | For S3-compatible stores (Cloudflare R2, MinIO). `S3_PUBLIC_BASE_URL` is then required |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |                                             | Read by the AWS SDK                                                                |
+| `ANTHROPIC_API_KEY`                          | unset                                       | Turns on tagging, outfits, trends and shopping                                     |
+| `ANTHROPIC_MODEL`                            | `claude-opus-5-5`                           | Claude model used for every AI call                                                |
+| `AI_REQUESTS_PER_HOUR`                       | `30`                                        | Outfit and shopping requests allowed per client IP per hour                        |
+| `OPEN_METEO_API_KEY`                         | unset                                       | Optional paid Open-Meteo key; uses their customer API hosts                        |
 | `LOG_LEVEL`                                  | `info`                                      | pino log level                                                                     |
 
 ### Frontend
@@ -208,7 +302,7 @@ Pull requests run the test jobs only. If a deploy's secrets aren't set yet, its 
 **2. Render (API and Postgres)**
 
 1. In the Render dashboard, choose New → Blueprint and select this repo. `render.yaml` creates the `wardrobe-api` web service and the `wardrobe-db` database, and wires `DATABASE_URL` between them.
-2. Fill in the variables Render asks for: `S3_BUCKET`, `S3_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, optionally `S3_PUBLIC_BASE_URL`, and `CORS_ORIGIN`. Set `CORS_ORIGIN` to your Vercel URL once you have it.
+2. Fill in the variables Render asks for: `S3_BUCKET`, `S3_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `ANTHROPIC_API_KEY`, `CORS_ORIGIN`, and optionally `S3_PUBLIC_BASE_URL` and `OPEN_METEO_API_KEY`. Set `CORS_ORIGIN` to your Vercel URL once you have it. Get an Anthropic key from the Claude Console (https://platform.claude.com).
 3. In the service's Settings → Deploy Hook, copy the URL.
 
 The Blueprint uses the free plans. Render's free Postgres expires after 30 days, so switch `plan` in `render.yaml` for anything you want to keep.
@@ -231,8 +325,23 @@ In the repo's Settings → Secrets and variables → Actions, add these as repos
 | `VERCEL_ORG_ID`          | Vercel team/user ID |
 | `VERCEL_PROJECT_ID`      | Vercel project ID  |
 
+## Costs
+
+Each AI feature spends Anthropic API credits. These are rough estimates at Claude Opus 5.5 prices; check the Console's usage page for real numbers.
+
+- **Tagging:** about 2 cents per photo.
+- **Outfit suggestions:** typically under 10 cents each, more for very large closets.
+- **Trend research:** a few tens of cents, about once per week per season.
+- **Shopping:** a few tens of cents per search, mostly web-search fees and reading results.
+
+`AI_REQUESTS_PER_HOUR` caps outfit and shopping requests per IP. Set `ANTHROPIC_MODEL=claude-sonnet-5-5` for a cheaper model.
+
 ## Known limitations
 
-- **No authentication.** Anyone who can reach the API can upload photos. Put auth in front of `POST /api/photos` before sharing the URL widely.
+- **No authentication.** Anyone who can reach the API can upload photos and trigger paid Claude requests. The per-IP rate limit only slows abuse. Add sign-in before sharing the URL widely.
+- **One shared closet.** There are no user accounts, so everyone sees the same closet.
+- **Open-Meteo's free API is for non-commercial use** and has a daily quota per IP. Render's outbound IPs are shared between customers, so the quota can run out. A paid key (`OPEN_METEO_API_KEY`) avoids that.
+- **AI output can be wrong.** Tags are best guesses from a photo, outfits only cover items Claude recognised as clothing, and prices and stock in shopping links can change after the search.
 - The `local` storage driver is for development only. On Render the disk is wiped on every deploy, so production uses `s3`.
+- Outfits aren't saved, and there's no "worn today" history yet, so suggestions don't avoid repeats.
 - There is no delete or edit endpoint yet. The `photos` table stores only the URL, so a delete endpoint would derive the object key from it (`photos/<photo_id>.<ext>`).

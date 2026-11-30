@@ -413,10 +413,482 @@ input {
   }
 }
 
+/* Section nav (Closet / Outfits / Shop) */
+
+.section-nav ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 20px;
+  padding: 0;
+  list-style: none;
+}
+
+.section-nav__item {
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.section-nav__item:hover {
+  background: var(--surface-muted);
+}
+
+.section-nav__item[aria-current='page'] {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.sidebar__heading {
+  margin: 0 12px 6px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Shared bits */
+
+.muted {
+  color: var(--text-muted);
+}
+
+.small {
+  font-size: 0.875rem;
+}
+
+.card {
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.card__title {
+  margin: 0 0 4px;
+  font-size: 1.125rem;
+}
+
+.card > p {
+  margin: 0 0 12px;
+}
+
+.input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.textarea {
+  resize: vertical;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.chip {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.results {
+  margin-top: 24px;
+}
+
+.results:focus {
+  outline: none;
+}
+
+.spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Location */
+
+.location-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.location-picker__or {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.location-picker__search {
+  display: flex;
+  flex: 1 1 280px;
+  gap: 8px;
+}
+
+.location-picker .form-error,
+.location-picker__results {
+  flex-basis: 100%;
+}
+
+.location-picker__results {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.location-picker__result {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.location-picker__result:hover {
+  border-color: var(--accent);
+}
+
+/* Weather */
+
+.outfit-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.weather-card {
+  padding: 20px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+
+.weather-card--loading {
+  min-height: 180px;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.weather-card__now {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.weather-card__icon {
+  font-size: 2.5rem;
+  line-height: 1;
+}
+
+.weather-card__temp {
+  margin: 0;
+  font-size: 2.25rem;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.weather-card__conditions {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.unit-toggle {
+  display: inline-flex;
+  margin-left: auto;
+  align-self: flex-start;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.unit-toggle button {
+  padding: 4px 10px;
+  border: 0;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.unit-toggle button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.weather-card__details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin: 16px 0 0;
+}
+
+.weather-card__details dt {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.weather-card__details dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.outfit-form,
+.shop-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.outfit-form .button {
+  margin-top: auto;
+}
+
+/* Outfit results */
+
+.outfit-list,
+.suggestion-list {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.outfit-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.outfit-card__title,
+.suggestion-card__title {
+  margin: 0 0 6px;
+  font-size: 1.25rem;
+}
+
+.outfit-card__body p {
+  margin: 0 0 8px;
+}
+
+.outfit-card__trend,
+.outfit-card__tip {
+  font-size: 0.9375rem;
+}
+
+.item-thumbs {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item-thumbs--large {
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+}
+
+.item-thumbs--small {
+  grid-template-columns: repeat(auto-fill, 56px);
+}
+
+.item-thumbs img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  object-fit: cover;
+}
+
+.missing-pieces {
+  margin-top: 16px;
+}
+
+.missing-pieces ul {
+  margin: 8px 0 12px;
+  padding-left: 20px;
+}
+
+.trends-panel {
+  margin-top: 24px;
+  padding: 16px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.trends-panel summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  cursor: pointer;
+}
+
+.trends-panel__title {
+  font-weight: 600;
+}
+
+.trends-panel__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trends-panel__list h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.trends-panel__list p {
+  margin: 0 0 6px;
+  font-size: 0.9375rem;
+}
+
+.trends-panel__sources {
+  color: var(--text-muted);
+  font-size: 0.8125rem !important;
+}
+
+.trends-panel a,
+.suggestion-card a {
+  color: var(--accent);
+}
+
+/* Shop */
+
+.shop-form__fields {
+  display: grid;
+  grid-template-columns: minmax(160px, 220px) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.shop-form__fields > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shop-form__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 8px;
+}
+
+.shop-form__footer p {
+  margin: 0;
+}
+
+.suggestion-list {
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+
+.suggestion-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.suggestion-card p {
+  margin: 0;
+}
+
+.suggestion-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.suggestion-card__pairs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.suggestion-card__links {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9375rem;
+}
+
+.suggestion-card__links .muted {
+  display: block;
+  font-size: 0.8125rem;
+}
+
+.suggestion-card__search {
+  margin-top: auto;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.photo-card__description {
+  margin: 0;
+  overflow: hidden;
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Small screens: the sidebar becomes a top bar with scrolling category chips. */
 @media (max-width: 720px) {
   .app {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
   }
 
   .sidebar {
@@ -431,6 +903,36 @@ input {
 
   .brand {
     margin: 0 16px 10px;
+  }
+
+  .section-nav ul {
+    flex-direction: row;
+    gap: 6px;
+    margin: 0 16px 10px;
+  }
+
+  .section-nav li {
+    flex: 1;
+  }
+
+  .section-nav__item {
+    flex: 1;
+    padding: 6px 10px;
+    text-align: center;
+  }
+
+  .sidebar__heading {
+    display: none;
+  }
+
+  .outfit-controls,
+  .outfit-card,
+  .shop-form__fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .suggestion-list {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .sidebar__status {

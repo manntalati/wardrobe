@@ -65,13 +65,14 @@ function PhotoCard({ photo, categoryName }: { photo: Photo; categoryName: string
         ) : (
           <img
             src={photo.url}
-            alt={`${categoryName} item added ${uploaded}`}
+            alt={photo.description ?? `${categoryName} item added ${uploaded}`}
             loading="lazy"
             decoding="async"
             onError={() => setBroken(true)}
           />
         )}
       </a>
+      {photo.description && <p className="photo-card__description">{photo.description}</p>}
       <time className="photo-card__date" dateTime={photo.uploaded_at}>
         {uploaded}
       </time>

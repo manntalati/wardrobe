@@ -11,7 +11,13 @@ describe('loadConfig', () => {
       corsOrigins: ['http://localhost:5173'],
       maxUploadBytes: 10 * 1024 * 1024,
       storage: { driver: 'local', uploadDir: './uploads', publicBaseUrl: 'http://localhost:4000' },
+      ai: { enabled: false, model: 'claude-opus-5-5', requestsPerHour: 30 },
     });
+  });
+
+  it('turns AI on when an Anthropic key is set, with an optional model override', () => {
+    const config = loadConfig({ ...BASE, ANTHROPIC_API_KEY: 'sk-ant-test', ANTHROPIC_MODEL: 'claude-sonnet-5-5' });
+    expect(config.ai).toEqual({ enabled: true, model: 'claude-sonnet-5-5', requestsPerHour: 30 });
   });
 
   it('requires DATABASE_URL', () => {

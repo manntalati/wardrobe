@@ -18,6 +18,8 @@ export interface PhotoServiceDeps {
   logger: Logger;
   now?: () => Date;
   generateId?: () => string;
+  /** Called after a photo is saved, with the uploaded bytes (used to start AI tagging). */
+  onPhotoCreated?: (photo: Photo, image: Buffer) => void;
 }
 
 export class PhotoService {
@@ -64,8 +66,9 @@ export class PhotoService {
       contentType: imageType.mime,
     });
 
+    let photo: Photo;
     try {
-      return await this.deps.photos.create({
+      photo = await this.deps.photos.create({
         id,
         categoryId: category.id,
         url,
@@ -78,5 +81,7 @@ export class PhotoService {
       });
       throw err;
     }
+    this.deps.onPhotoCreated?.(photo, file.buffer);
+    return photo;
   }
 }

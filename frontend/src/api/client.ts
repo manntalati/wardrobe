@@ -8,6 +8,8 @@ export interface Photo {
   id: string;
   url: string;
   uploaded_at: string;
+  /** Short AI-written description; null until the photo has been tagged. */
+  description?: string | null;
 }
 
 export interface CategoryPhotos {
@@ -17,6 +19,104 @@ export interface CategoryPhotos {
 
 export interface UploadedPhoto extends Photo {
   category_id: string;
+}
+
+export interface Weather {
+  timezone: string;
+  local_time: string;
+  current: {
+    conditions: string;
+    weather_code: number;
+    is_day: boolean;
+    temperature_c: number;
+    temperature_f: number;
+    feels_like_c: number;
+    feels_like_f: number;
+    humidity_pct: number;
+    wind_kph: number;
+    wind_mph: number;
+  };
+  today: {
+    conditions: string;
+    weather_code: number;
+    high_c: number;
+    high_f: number;
+    low_c: number;
+    low_f: number;
+    precipitation_chance_pct: number;
+    uv_index_max: number;
+  };
+}
+
+export interface Place {
+  name: string;
+  region: string | null;
+  country: string | null;
+  country_code: string | null;
+  latitude: number;
+  longitude: number;
+}
+
+/** A closet item as it appears inside an outfit or shopping suggestion. */
+export interface ClosetItem {
+  id: string;
+  category_id: string;
+  url: string;
+  description: string | null;
+}
+
+export interface Trends {
+  season: string;
+  summary: string;
+  researched_at: string;
+  trends: {
+    name: string;
+    description: string;
+    how_to_wear: string;
+    key_pieces: string[];
+    source_urls: string[];
+  }[];
+}
+
+export interface Outfit {
+  title: string;
+  items: ClosetItem[];
+  why_it_works: string;
+  trend_connection: string;
+  styling_tip: string;
+}
+
+export interface OutfitSuggestions {
+  weather: Weather;
+  trends: Trends | null;
+  outfits: Outfit[];
+  missing_pieces: string[];
+  skipped_items: number;
+}
+
+export type Occasion = 'everyday' | 'work' | 'date_night' | 'workout' | 'formal_event' | 'outdoors' | 'travel';
+export type Budget = 'any' | 'under_50' | '50_150' | '150_300' | 'over_300';
+
+export interface ShoppingSuggestion {
+  name: string;
+  category_id: string | null;
+  why: string;
+  price_range: string;
+  pairs_with: ClosetItem[];
+  links: { title: string; url: string; retailer: string; price: string }[];
+  search_url: string;
+}
+
+export interface ShoppingSuggestions {
+  suggestions: ShoppingSuggestion[];
+  trends: Trends | null;
+  weather: Weather | null;
+  skipped_items: number;
+}
+
+export interface Coordinates {
+  latitude: number;
+  longitude: number;
 }
 
 export class ApiError extends Error {
@@ -34,6 +134,16 @@ export interface ApiClient {
   listCategories(signal?: AbortSignal): Promise<Category[]>;
   getCategoryPhotos(categoryId: string, signal?: AbortSignal): Promise<CategoryPhotos>;
   uploadPhoto(categoryId: string, file: File): Promise<UploadedPhoto>;
+  getWeather(at: Coordinates, signal?: AbortSignal): Promise<Weather>;
+  searchPlaces(query: string, signal?: AbortSignal): Promise<Place[]>;
+  suggestOutfits(
+    request: Coordinates & { occasion: Occasion; notes?: string },
+    signal?: AbortSignal,
+  ): Promise<OutfitSuggestions>;
+  suggestShopping(
+    request: Partial<Coordinates> & { budget: Budget; country?: string; notes?: string },
+    signal?: AbortSignal,
+  ): Promise<ShoppingSuggestions>;
 }
 
 export function createApiClient(baseUrl: string): ApiClient {
@@ -42,7 +152,10 @@ export function createApiClient(baseUrl: string): ApiClient {
   async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let res: Response;
     try {
-      res = await fetch(`${base}${path}`, { headers: { Accept: 'application/json' }, ...init });
+      res = await fetch(`${base}${path}`, {
+        ...init,
+        headers: { Accept: 'application/json', ...init?.headers },
+      });
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') throw err;
       throw new ApiError(0, 'network_error', 'Could not reach the server. Check your connection and try again.');
@@ -76,6 +189,36 @@ export function createApiClient(baseUrl: string): ApiClient {
       form.append('file', file);
       return request<UploadedPhoto>('/api/photos', { method: 'POST', body: form });
     },
+
+    getWeather({ latitude, longitude }, signal) {
+      const query = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude) });
+      return request<Weather>(`/api/weather?${query}`, { signal });
+    },
+
+    async searchPlaces(query, signal) {
+      const { locations } = await request<{ locations: Place[] }>(
+        `/api/locations?${new URLSearchParams({ query })}`,
+        { signal },
+      );
+      return locations;
+    },
+
+    suggestOutfits(body, signal) {
+      return request<OutfitSuggestions>('/api/outfits/suggestions', postJson(body, signal));
+    },
+
+    suggestShopping(body, signal) {
+      return request<ShoppingSuggestions>('/api/shopping/suggestions', postJson(body, signal));
+    },
+  };
+}
+
+function postJson(body: unknown, signal?: AbortSignal): RequestInit {
+  return {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
   };
 }
 

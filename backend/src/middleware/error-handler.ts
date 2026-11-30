@@ -1,6 +1,14 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import multer from 'multer';
-import { BadRequestError, HttpError, NotFoundError, PayloadTooLargeError } from '../errors.js';
+import { AiError } from '../ai/types.js';
+import {
+  BadRequestError,
+  HttpError,
+  NotFoundError,
+  PayloadTooLargeError,
+  ServiceUnavailableError,
+  UpstreamError,
+} from '../errors.js';
 
 export const notFoundHandler: RequestHandler = (req, _res, next) => {
   next(new NotFoundError('route_not_found', `No route for ${req.method} ${req.path}`));
@@ -12,6 +20,7 @@ export function errorHandler(options: { maxUploadBytes: number }): ErrorRequestH
 
     const err = toHttpError(rawErr, options.maxUploadBytes);
     if (err) {
+      if (err.status >= 500) req.log?.error({ err: rawErr }, err.message);
       res.status(err.status).json({ error: { code: err.code, message: err.message } });
       return;
     }
@@ -23,6 +32,13 @@ export function errorHandler(options: { maxUploadBytes: number }): ErrorRequestH
 
 function toHttpError(err: unknown, maxUploadBytes: number): HttpError | null {
   if (err instanceof HttpError) return err;
+
+  if (err instanceof AiError) {
+    // Auth and rate-limit problems are on our side and temporary; the rest are bad upstream responses.
+    return err.code === 'ai_auth_failed' || err.code === 'ai_rate_limited'
+      ? new ServiceUnavailableError(err.code, err.message)
+      : new UpstreamError(err.code, err.message);
+  }
 
   if (err instanceof multer.MulterError) {
     switch (err.code) {

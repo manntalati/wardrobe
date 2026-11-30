@@ -25,6 +25,10 @@ function fakeClient(overrides: Partial<ApiClient> = {}): ApiClient {
       url: 'https://cdn.example.com/photos/photo_3.png',
       uploaded_at: '2026-11-30T20:00:00Z',
     })),
+    getWeather: vi.fn(),
+    searchPlaces: vi.fn(),
+    suggestOutfits: vi.fn(),
+    suggestShopping: vi.fn(),
     ...overrides,
   };
 }

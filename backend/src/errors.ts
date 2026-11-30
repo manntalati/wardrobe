@@ -33,3 +33,28 @@ export class PayloadTooLargeError extends HttpError {
     super(413, 'file_too_large', message);
   }
 }
+
+export class UnprocessableError extends HttpError {
+  constructor(code: string, message: string) {
+    super(422, code, message);
+  }
+}
+
+/** A dependency (weather service, Claude) failed or isn't set up. */
+export class ServiceUnavailableError extends HttpError {
+  constructor(code: string, message: string) {
+    super(503, code, message);
+  }
+}
+
+export class UpstreamError extends HttpError {
+  constructor(code: string, message: string) {
+    super(502, code, message);
+  }
+}
+
+export class TooManyRequestsError extends HttpError {
+  constructor(message: string) {
+    super(429, 'rate_limited', message);
+  }
+}

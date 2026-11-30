@@ -4,3 +4,7 @@ import { randomBytes } from 'node:crypto';
 export function newPhotoId(): string {
   return `photo_${randomBytes(8).toString('hex')}`;
 }
+
+export function newTrendReportId(): string {
+  return `trend_${randomBytes(8).toString('hex')}`;
+}

@@ -15,12 +15,21 @@ export type StorageConfig =
       forcePathStyle: boolean;
     };
 
+export interface AiConfig {
+  /** False when ANTHROPIC_API_KEY is unset; AI features then return 503. */
+  enabled: boolean;
+  model: string;
+  /** Per-client limit on outfit and shopping requests, which cost money. */
+  requestsPerHour: number;
+}
+
 export interface Config {
   port: number;
   databaseUrl: string;
   corsOrigins: string[] | '*';
   maxUploadBytes: number;
   storage: StorageConfig;
+  ai: AiConfig;
 }
 
 type Env = Record<string, string | undefined>;
@@ -31,6 +40,8 @@ export class ConfigError extends Error {
 
 const DEFAULT_PORT = 4000;
 const DEFAULT_MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const DEFAULT_MODEL = 'claude-opus-5-5';
+const DEFAULT_AI_REQUESTS_PER_HOUR = 30;
 
 export function loadDatabaseUrl(env: Env = process.env): string {
   return required(env, 'DATABASE_URL');
@@ -44,6 +55,11 @@ export function loadConfig(env: Env = process.env): Config {
     corsOrigins: parseCorsOrigins(env.CORS_ORIGIN),
     maxUploadBytes: positiveInt(env, 'MAX_UPLOAD_BYTES', DEFAULT_MAX_UPLOAD_BYTES),
     storage: loadStorageConfig(env, port),
+    ai: {
+      enabled: Boolean(env.ANTHROPIC_API_KEY?.trim()),
+      model: env.ANTHROPIC_MODEL?.trim() || DEFAULT_MODEL,
+      requestsPerHour: positiveInt(env, 'AI_REQUESTS_PER_HOUR', DEFAULT_AI_REQUESTS_PER_HOUR),
+    },
   };
 }
 

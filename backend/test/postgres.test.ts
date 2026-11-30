@@ -9,6 +9,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from '../src/db/migrate.js';
 import { PgCategoryRepository } from '../src/repositories/postgres/category.repository.js';
 import { PgPhotoRepository } from '../src/repositories/postgres/photo.repository.js';
+import { PgTrendReportRepository } from '../src/repositories/postgres/trend-report.repository.js';
+import { TREND_REPORT, attributes } from './support/fakes.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
@@ -18,6 +20,7 @@ describe.skipIf(!databaseUrl)('Postgres repositories', () => {
   let pool: pg.Pool;
   let categories: PgCategoryRepository;
   let photos: PgPhotoRepository;
+  let trendReports: PgTrendReportRepository;
 
   beforeAll(async () => {
     admin = new pg.Pool({ connectionString: databaseUrl });
@@ -26,6 +29,7 @@ describe.skipIf(!databaseUrl)('Postgres repositories', () => {
     await migrate(pool);
     categories = new PgCategoryRepository(pool);
     photos = new PgPhotoRepository(pool);
+    trendReports = new PgTrendReportRepository(pool);
   });
 
   afterAll(async () => {
@@ -57,9 +61,10 @@ describe.skipIf(!databaseUrl)('Postgres repositories', () => {
   });
 
   it('creates photos and lists them newest first with counts', async () => {
-    const older = { id: 'photo_a', categoryId: 'tops', url: 'https://x/a.png', uploadedAt: new Date('2026-11-30T10:00:00Z') };
-    const newer = { id: 'photo_b', categoryId: 'tops', url: 'https://x/b.png', uploadedAt: new Date('2026-11-30T11:00:00Z') };
-    const shoe = { id: 'photo_c', categoryId: 'shoes', url: 'https://x/c.png', uploadedAt: new Date('2026-11-30T12:00:00Z') };
+    const untagged = { description: null, attributes: null };
+    const older = { id: 'photo_a', categoryId: 'tops', url: 'https://x/a.png', uploadedAt: new Date('2026-11-30T10:00:00Z'), ...untagged };
+    const newer = { id: 'photo_b', categoryId: 'tops', url: 'https://x/b.png', uploadedAt: new Date('2026-11-30T11:00:00Z'), ...untagged };
+    const shoe = { id: 'photo_c', categoryId: 'shoes', url: 'https://x/c.png', uploadedAt: new Date('2026-11-30T12:00:00Z'), ...untagged };
 
     expect(await photos.create(older)).toEqual(older);
     await photos.create(newer);
@@ -70,6 +75,29 @@ describe.skipIf(!databaseUrl)('Postgres repositories', () => {
       (await categories.listWithPhotoCounts()).map((category) => [category.id, category.photoCount]),
     );
     expect(counts).toMatchObject({ tops: 2, shoes: 1, dresses: 0 });
+  });
+
+  it('stores and returns AI attributes, and lists the whole closet', async () => {
+    const tee = attributes({ description: 'Rust tee', colors: ['rust'] });
+
+    await photos.saveAttributes('photo_a', { description: 'Rust tee', attributes: tee, taggedAt: new Date() });
+
+    const all = await photos.listAll();
+    expect(all.map((photo) => photo.id)).toEqual(['photo_c', 'photo_b', 'photo_a']);
+    expect(all.find((photo) => photo.id === 'photo_a')).toMatchObject({ description: 'Rust tee', attributes: tee });
+    expect(all.find((photo) => photo.id === 'photo_b')).toMatchObject({ description: null, attributes: null });
+  });
+
+  it('caches trend reports per season and finds the newest recent one', async () => {
+    const base = { seasonKey: '2026-winter-northern', report: TREND_REPORT, sourceUrls: ['https://a.example.com'] };
+    await trendReports.create({ ...base, id: 'trend_old', createdAt: new Date('2026-11-01T00:00:00Z') });
+    await trendReports.create({ ...base, id: 'trend_new', createdAt: new Date('2026-11-29T00:00:00Z') });
+
+    const found = await trendReports.findLatest('2026-winter-northern', new Date('2026-11-20T00:00:00Z'));
+
+    expect(found).toEqual({ ...base, id: 'trend_new', createdAt: new Date('2026-11-29T00:00:00Z') });
+    expect(await trendReports.findLatest('2026-winter-northern', new Date('2026-11-30T00:00:00Z'))).toBeNull();
+    expect(await trendReports.findLatest('2026-summer-southern', new Date(0))).toBeNull();
   });
 
   it('rejects photos for a category that does not exist', async () => {
