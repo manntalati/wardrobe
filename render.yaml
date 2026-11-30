@@ -1,0 +1,43 @@
+# Render Blueprint for the backend API and its Postgres database.
+# Create it from the Render dashboard: New > Blueprint > pick this repo.
+# Deploys are triggered by .github/workflows/backend.yml (after tests pass)
+# through the service's deploy hook, so Render's own auto-deploy is off.
+services:
+  - type: web
+    name: wardrobe-api
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    # Migrations are idempotent and guarded by an advisory lock.
+    startCommand: npm run migrate && npm start
+    healthCheckPath: /healthz
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: wardrobe-db
+          property: connectionString
+      - key: STORAGE_DRIVER
+        value: s3
+      # Set these in the dashboard (Render prompts for them when the Blueprint is created).
+      - key: CORS_ORIGIN # e.g. https://wardrobe.vercel.app
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_PUBLIC_BASE_URL # optional; defaults to https://<bucket>.s3.<region>.amazonaws.com
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+
+databases:
+  - name: wardrobe-db
+    databaseName: wardrobe
+    user: wardrobe
+    plan: free
