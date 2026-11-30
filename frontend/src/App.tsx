@@ -10,24 +10,27 @@ import {
   type SavedLocation,
   type TemperatureUnit,
 } from './preferences';
+import { AddView } from './views/AddView';
 import { ClosetView } from './views/ClosetView';
 import { OutfitsView } from './views/OutfitsView';
 import { ShopView } from './views/ShopView';
 
-type View = 'closet' | 'outfits' | 'shop';
+type View = 'closet' | 'outfits' | 'add' | 'shop';
 
-const VIEWS: { id: View; label: string }[] = [
-  { id: 'closet', label: 'Closet' },
-  { id: 'outfits', label: 'Outfits' },
-  { id: 'shop', label: 'Shop' },
+const VIEWS: { id: View; label: string; icon: string }[] = [
+  { id: 'closet', label: 'Closet', icon: 'M13 9a3 3 0 1 1 4.4 2.65c-.85.46-1.4 1.1-1.4 2.05V15M16 15 3.6 23.3A1.8 1.8 0 0 0 4.6 26.6h22.8a1.8 1.8 0 0 0 1-3.3Z' },
+  { id: 'outfits', label: 'Outfits', icon: 'M11 5 7 7 3 12l4 3 2-2v14h14V13l2 2 4-3-4-5-4-2c0 2.2-2.2 4-5 4s-5-1.8-5-4Z' },
+  { id: 'add', label: 'Add', icon: 'M16 7v18M7 16h18' },
+  { id: 'shop', label: 'Shop', icon: 'M6 11h20l-1.5 15.5a1.5 1.5 0 0 1-1.5 1.5H9a1.5 1.5 0 0 1-1.5-1.5ZM11 11V9a5 5 0 0 1 10 0v2' },
 ];
 
-function readUrl(): { view: View; categoryId: string | null } {
+function readUrl(): { view: View; categoryId: string | null; shared: boolean } {
   const params = new URLSearchParams(window.location.search);
   const view = params.get('view');
   return {
-    view: view === 'outfits' || view === 'shop' ? view : 'closet',
+    view: view === 'outfits' || view === 'shop' || view === 'add' ? view : 'closet',
     categoryId: params.get('category'),
+    shared: params.get('shared') === '1',
   };
 }
 
@@ -42,6 +45,11 @@ export function App({ client = defaultClient }: { client?: ApiClient }) {
   const [location, setLocation] = useState<SavedLocation | null>(loadSavedLocation);
   const [unit, setUnit] = useState<TemperatureUnit>(loadTemperatureUnit);
   const [shopNeeds, setShopNeeds] = useState<{ text: string; requestId: number } | null>(null);
+  const [aiEnabled, setAiEnabled] = useState(false);
+  const [addCategoryId, setAddCategoryId] = useState<string | null>(null);
+  // Uploads happen on the Add screen; the closet reloads when it's next shown.
+  const [closetVersion, setClosetVersion] = useState(0);
+  const [closetStale, setClosetStale] = useState(false);
 
   const categoryList = categories.status === 'ready' ? categories.data : [];
   // Fall back to the first category when none (or an unknown one) is in the URL.
@@ -60,18 +68,35 @@ export function App({ client = defaultClient }: { client?: ApiClient }) {
   }, [client, categoriesAttempt]);
 
   useEffect(() => {
+    const controller = new AbortController();
+    client
+      .getConfig(controller.signal)
+      .then((config) => setAiEnabled(config.ai_enabled))
+      .catch(() => setAiEnabled(false));
+    return () => controller.abort();
+  }, [client]);
+
+  useEffect(() => {
     const url = new URL(window.location.href);
     if (view === 'closet') url.searchParams.delete('view');
     else url.searchParams.set('view', view);
     if (view === 'closet' && activeCategory) url.searchParams.set('category', activeCategory.id);
     else if (view !== 'closet') url.searchParams.delete('category');
+    url.searchParams.delete('shared'); // a share is only picked up once
     if (url.href !== window.location.href) window.history.replaceState(null, '', url);
   }, [view, activeCategory]);
 
-  const showView = useCallback((next: View) => {
-    setView(next);
-    setVisited((prev) => (prev.has(next) ? prev : new Set(prev).add(next)));
-  }, []);
+  const showView = useCallback(
+    (next: View) => {
+      if (next === 'closet' && closetStale) {
+        setClosetVersion((n) => n + 1);
+        setClosetStale(false);
+      }
+      setView(next);
+      setVisited((prev) => (prev.has(next) ? prev : new Set(prev).add(next)));
+    },
+    [closetStale],
+  );
 
   const selectCategory = useCallback(
     (categoryId: string) => {
@@ -92,7 +117,17 @@ export function App({ client = defaultClient }: { client?: ApiClient }) {
           }
         : prev,
     );
-    setRequestedCategoryId(photo.category_id);
+    setClosetStale(true);
+  }
+
+  function addPhotos(categoryId: string | null) {
+    setAddCategoryId(categoryId);
+    showView('add');
+  }
+
+  function viewCloset(categoryId: string | null) {
+    if (categoryId) setRequestedCategoryId(categoryId);
+    showView('closet');
   }
 
   function changeLocation(next: SavedLocation) {
@@ -125,15 +160,18 @@ export function App({ client = defaultClient }: { client?: ApiClient }) {
 
         <nav aria-label="Sections" className="section-nav">
           <ul>
-            {VIEWS.map(({ id, label }) => (
+            {VIEWS.map(({ id, label, icon }) => (
               <li key={id}>
                 <button
                   type="button"
-                  className="section-nav__item"
+                  className={`section-nav__item section-nav__item--${id}`}
                   aria-current={view === id ? 'page' : undefined}
-                  onClick={() => showView(id)}
+                  onClick={() => (id === 'add' ? addPhotos(null) : showView(id))}
                 >
-                  {label}
+                  <svg viewBox="0 0 32 32" width={22} height={22} fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d={icon} />
+                  </svg>
+                  <span>{label}</span>
                 </button>
               </li>
             ))}
@@ -165,9 +203,9 @@ export function App({ client = defaultClient }: { client?: ApiClient }) {
               {activeCategory ? (
                 <ClosetView
                   client={client}
-                  categories={categoryList}
                   category={activeCategory}
-                  onPhotoUploaded={handlePhotoUploaded}
+                  version={closetVersion}
+                  onAddPhotos={(categoryId) => addPhotos(categoryId)}
                 />
               ) : (
                 categories.status === 'ready' && (
@@ -188,6 +226,20 @@ export function App({ client = defaultClient }: { client?: ApiClient }) {
                   onUnitChange={changeUnit}
                   onGoToCloset={() => showView('closet')}
                   onShopFor={shopFor}
+                />
+              </div>
+            )}
+
+            {visited.has('add') && (
+              <div hidden={view !== 'add'}>
+                <AddView
+                  client={client}
+                  categories={categoryList}
+                  aiEnabled={aiEnabled}
+                  defaultCategoryId={addCategoryId}
+                  receivingShare={initialUrl.shared}
+                  onUploaded={handlePhotoUploaded}
+                  onViewCloset={viewCloset}
                 />
               </div>
             )}

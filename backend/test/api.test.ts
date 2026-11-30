@@ -20,6 +20,7 @@ describe('POST /api/photos', () => {
       category_id: 'tops',
       url: 'https://storage.example.com/photos/photo_123.png',
       uploaded_at: '2026-11-30T18:32:00.000Z',
+      description: null,
     });
     expect(storage.files.get('photos/photo_123.png')).toEqual({ body: PNG_1X1, contentType: 'image/png' });
     expect(photos.all).toHaveLength(1);
@@ -93,6 +94,19 @@ describe('POST /api/photos', () => {
 
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('unsupported_file_type');
+  });
+
+  it('explains that HEIC photos need converting', async () => {
+    const { app } = buildTestApp({ ai: null });
+    const heic = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypheic', 'latin1'), Buffer.alloc(16)]);
+
+    const res = await request(app)
+      .post('/api/photos')
+      .field('category_id', 'tops')
+      .attach('file', heic, { filename: 'IMG_0001.HEIC', contentType: 'image/heic' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('heic_not_supported');
   });
 
   it('returns 400 for an empty file', async () => {

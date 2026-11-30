@@ -21,6 +21,7 @@ export const SEED_CATEGORIES: Category[] = [
   { id: 'bottoms', name: 'Bottoms', createdAt: new Date('2026-01-01T00:00:00Z') },
   { id: 'shoes', name: 'Shoes', createdAt: new Date('2026-01-01T00:00:00Z') },
 ];
+// Deliberately no "outerwear" category, to cover auto-categorisation that finds no match.
 
 export interface TestAppOptions {
   maxUploadBytes?: number;
@@ -66,6 +67,7 @@ export function buildTestApp(options: TestAppOptions = {}) {
       onPhotoCreated: (photo, image) => {
         backgroundTagging.push(tagging.tagInBackground(photo, image));
       },
+      describeImage: ai ? (image) => tagging.describe(image) : null,
     }),
     outfitService: new OutfitService({ photos, tagging, trends, weather, ai }),
     shoppingService: new ShoppingService({ photos, categories, tagging, trends, weather, ai, now: fixedNow }),

@@ -314,3 +314,71 @@ describe('weather and places', () => {
     ]);
   });
 });
+
+describe('automatic categories (category_id=auto)', () => {
+  const upload = (ctx: ReturnType<typeof buildTestApp>) =>
+    request(ctx.app)
+      .post('/api/photos')
+      .field('category_id', 'auto')
+      .attach('file', PNG_1X1, { filename: 'glasses.jpg', contentType: 'image/png' });
+
+  it('files the photo under the category Claude recognises, already tagged', async () => {
+    const ctx = buildTestApp();
+    ctx.ai!.describe = () => attributes({ role: 'footwear', item_type: 'sneakers', description: 'White leather sneakers' });
+
+    const res = await upload(ctx).expect(201);
+
+    expect(res.body).toMatchObject({ category_id: 'shoes', description: 'White leather sneakers' });
+    expect(ctx.photos.all[0]).toMatchObject({ categoryId: 'shoes', description: 'White leather sneakers' });
+    await ctx.settle();
+    expect(ctx.ai!.describeCalls).toBe(1); // no second, background tagging run
+  });
+
+  it('rejects photos that are not clothing without storing them', async () => {
+    const ctx = buildTestApp();
+    ctx.ai!.describe = () => attributes({ is_clothing: false });
+
+    const res = await upload(ctx).expect(422);
+
+    expect(res.body.error.code).toBe('not_clothing');
+    expect(ctx.storage.files.size).toBe(0);
+    expect(ctx.photos.all).toHaveLength(0);
+  });
+
+  it('asks for a category when the item has no matching one', async () => {
+    const ctx = buildTestApp(); // the test closet has no "outerwear" category
+    ctx.ai!.describe = () => attributes({ role: 'outerwear', item_type: 'parka' });
+
+    const res = await upload(ctx).expect(422);
+
+    expect(res.body.error).toEqual({
+      code: 'category_undetected',
+      message: 'Couldn’t match this parka to a category. Choose one instead.',
+    });
+    expect(ctx.storage.files.size).toBe(0);
+  });
+
+  it('needs AI to be configured', async () => {
+    const ctx = buildTestApp({ ai: null });
+
+    const res = await upload(ctx).expect(503);
+
+    expect(res.body.error.code).toBe('ai_not_configured');
+  });
+
+  it('reports Claude failures without storing anything', async () => {
+    const ctx = buildTestApp();
+    ctx.ai!.describe = () => new AiError('ai_failed', 'Claude API error 500');
+
+    await upload(ctx).expect(502);
+
+    expect(ctx.storage.files.size).toBe(0);
+  });
+});
+
+describe('GET /api/config', () => {
+  it('tells the app whether AI features are on', async () => {
+    await request(buildTestApp().app).get('/api/config').expect(200, { ai_enabled: true, max_upload_bytes: 1048576 });
+    await request(buildTestApp({ ai: null }).app).get('/api/config').expect(200, { ai_enabled: false, max_upload_bytes: 1048576 });
+  });
+});

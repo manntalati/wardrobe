@@ -67,6 +67,11 @@ export function createApp(deps: AppDeps): Express {
       next(new TooManyRequestsError('Too many suggestion requests. Try again later.')),
   });
 
+  // What the frontend needs to know about this server's setup.
+  app.get('/api/config', (_req, res) => {
+    res.json({ ai_enabled: deps.photoService.canAutoCategorize, max_upload_bytes: deps.maxUploadBytes });
+  });
+
   app.use('/api/categories', categoriesRouter(deps));
   app.use('/api/photos', photosRouter(deps));
   app.use('/api', weatherRouter(deps));

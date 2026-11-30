@@ -2,6 +2,7 @@
 
 Photograph your clothes, and Wardrobe works as a stylist for the closet you already have:
 
+- **Phone app:** install it on your home screen. Take photos, or add a whole batch from your camera roll (including photos from Meta glasses), and Claude sorts each one into the right category.
 - **Closet:** browse photos by category. Claude looks at each upload and records what it is (type, colours, material, warmth, formality, seasons, style).
 - **Outfits:** pick a location and an occasion. Wardrobe checks today's weather and asks Claude for outfits made only from your own items, informed by this season's fashion trends.
 - **Shop:** suggestions for pieces that would add the most to your closet (gaps, pieces that unlock more outfits, trends that suit your style), with links to real products.
@@ -21,7 +22,10 @@ wardrobe/
   frontend/                 React app
     src/api/client.ts       API client (reads VITE_API_BASE_URL)
     src/App.tsx             Shell: section nav, categories, URL state (?view=outfits, ?category=tops)
-    src/views/              Closet, Outfits and Shop screens
+    src/views/              Closet, Outfits, Add photos and Shop screens
+    src/pwa.ts              Service worker registration and share-sheet hand-off
+    public/manifest.webmanifest, public/sw.js
+                            Install metadata, share target, offline app shell
     src/components/         Gallery, upload, weather, location picker, trends
   backend/                  Express API
     migrations/             SQL migrations, applied in filename order
@@ -36,6 +40,22 @@ wardrobe/
   render.yaml               Render Blueprint (API + Postgres)
   docker-compose.yml        Local Postgres
 ```
+
+## Using it on your phone
+
+Wardrobe is an installable web app (PWA): it opens full screen from your home screen with a bottom tab bar, and loads instantly because the app is cached on the phone. There's no app store step. Open your Vercel URL on the phone, then:
+
+- **iPhone:** in Safari, tap Share, then **Add to Home Screen**.
+- **Android:** in Chrome, tap the menu, then **Install app** (or **Add to Home screen**).
+
+**Adding clothes.** Tap the **+** tab. **Take photo** opens the camera, and **Choose photos** lets you pick many at once from the camera roll. With an Anthropic key set, the category defaults to **Detect automatically**: each photo is filed under Tops, Shoes and so on, and photos that aren't clothing are skipped. Photos are shrunk on the phone to at most 2048 px before upload. Up to two upload at a time, and each shows its own status with a Retry button if it fails.
+
+**Photos from Meta glasses.** The Meta AI app imports photos from Ray-Ban Meta and Oakley Meta glasses into your phone's photo library. Then:
+
+- **iPhone:** open Wardrobe, tap **+**, then **Choose photos**, and select the new glasses photos.
+- **Android:** you can also select the photos in Google Photos or the Meta AI app, tap **Share**, and choose **Wardrobe**. The installed app receives them directly and opens the upload screen. iOS doesn't let web apps appear in the share sheet, so on an iPhone use **Choose photos**.
+
+Shooting straight from the glasses into Wardrobe ("hey Meta, add this to my closet") would need a native iOS or Android app built with Meta's Wearables Device Access Toolkit. That toolkit is still a developer preview, and apps built with it can't yet be published to everyone.
 
 ## How the stylist works
 
@@ -53,6 +73,8 @@ All errors use one shape: `{ "error": { "code": "category_not_found", "message":
 ### Upload a photo
 
 `POST /api/photos`, `multipart/form-data` with fields `category_id` and `file`.
+
+Set `category_id` to `auto` to let Claude pick the category (needs `ANTHROPIC_API_KEY`). The photo is described first, then filed by the kind of item: top → `tops`, bottom → `bottoms`, one-piece → `dresses`, outerwear → `outerwear`, footwear → `shoes`, accessory → `accessories`. The response then includes the `description` straight away.
 
 ```bash
 curl -F category_id=tops -F file=@shirt.jpg http://localhost:4000/api/photos
@@ -75,6 +97,10 @@ curl -F category_id=tops -F file=@shirt.jpg http://localhost:4000/api/photos
 | 400    | `category_id_missing`   | No `category_id`                                                |
 | 400    | `unsupported_file_type` | Not a JPEG, PNG, GIF, WebP or AVIF image                        |
 | 400    | `unexpected_file_field` | File sent under a field other than `file`, or more than one file |
+| 400    | `heic_not_supported`    | An iPhone HEIC file (the app converts these before uploading)    |
+| 422    | `not_clothing`          | `auto` only: the photo doesn't show clothing, shoes or an accessory |
+| 422    | `category_undetected`   | `auto` only: no category matches the kind of item                |
+| 503    | `ai_not_configured`     | `auto` only: `ANTHROPIC_API_KEY` isn't set                       |
 | 404    | `category_not_found`    | `category_id` doesn't exist                                     |
 | 413    | `file_too_large`        | Larger than `MAX_UPLOAD_BYTES` (10 MB by default)               |
 
@@ -161,6 +187,7 @@ Outfit requests usually take 10–30 seconds, and longer the first time each sea
 
 ### Also available
 
+- `GET /api/config` returns `{ "ai_enabled": true, "max_upload_bytes": 10485760 }`, so the app knows whether to offer automatic categories and suggestions.
 - `GET /api/categories/:id/photos` also returns each photo's `description` (`null` until it has been tagged).
 - `GET /api/categories` returns `{ "categories": [{ "id": "tops", "name": "Tops", "photo_count": 6 }] }`. The sidebar uses it.
 - `GET /healthz` returns `200 {"status":"ok"}` when the database is reachable, and `503` when it isn't. Render uses it as the health check.
@@ -311,7 +338,7 @@ The Blueprint uses the free plans. Render's free Postgres expires after 30 days,
 
 1. Choose Add New → Project and import this repo. Set **Root Directory** to `frontend`. The framework preset is Vite.
 2. Under Environment Variables, add `VITE_API_BASE_URL` with your Render URL, for example `https://wardrobe-api.onrender.com`.
-3. `frontend/vercel.json` turns off Vercel's own Git deploys, so only GitHub Actions deploys, and only after tests pass.
+3. `frontend/vercel.json` turns off Vercel's own Git deploys, so only GitHub Actions deploys, and only after tests pass. It also stops `sw.js` from being cached, so app updates reach installed phones.
 4. Create a token at https://vercel.com/account/tokens. The project ID is in Project Settings → General. The org ID is your Team ID (Team Settings), or your user ID (Account Settings) on a personal account.
 
 **4. GitHub secrets**

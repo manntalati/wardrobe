@@ -1,6 +1,6 @@
 import type { Logger } from 'pino';
 import type { AiClient } from '../ai/types.js';
-import type { Photo } from '../domain.js';
+import type { ClothingAttributes, Photo } from '../domain.js';
 import { mapWithConcurrency } from '../lib/concurrency.js';
 import { prepareImageForAi } from '../lib/images.js';
 import type { PhotoRepository } from '../repositories/types.js';
@@ -30,6 +30,13 @@ export class TaggingService {
 
   get enabled(): boolean {
     return this.deps.ai !== null;
+  }
+
+  /** Asks Claude what a photo shows, without saving anything. */
+  async describe(image: Buffer): Promise<ClothingAttributes> {
+    const ai = this.deps.ai;
+    if (!ai) throw new Error('AI tagging is not configured');
+    return ai.describeClothing({ data: await prepareImageForAi(image), mediaType: 'image/jpeg' });
   }
 
   /** Tags a photo, reusing a tagging run already in progress for it. */
@@ -68,13 +75,7 @@ export class TaggingService {
   }
 
   private async run(photo: Photo, image?: Buffer): Promise<Photo> {
-    const ai = this.deps.ai;
-    if (!ai) throw new Error('AI tagging is not configured');
-    const original = image ?? (await this.fetchImage(photo.url));
-    const attributes = await ai.describeClothing({
-      data: await prepareImageForAi(original),
-      mediaType: 'image/jpeg',
-    });
+    const attributes = await this.describe(image ?? (await this.fetchImage(photo.url)));
     await this.deps.photos.saveAttributes(photo.id, {
       description: attributes.description,
       attributes,

@@ -114,6 +114,15 @@ export interface ShoppingSuggestions {
   skipped_items: number;
 }
 
+export interface ServerConfig {
+  /** Whether the server has an Anthropic key: auto categories, outfits and shopping. */
+  ai_enabled: boolean;
+  max_upload_bytes: number;
+}
+
+/** category_id that asks the server to pick the category from the photo. */
+export const AUTO_CATEGORY = 'auto';
+
 export interface Coordinates {
   latitude: number;
   longitude: number;
@@ -131,6 +140,7 @@ export class ApiError extends Error {
 }
 
 export interface ApiClient {
+  getConfig(signal?: AbortSignal): Promise<ServerConfig>;
   listCategories(signal?: AbortSignal): Promise<Category[]>;
   getCategoryPhotos(categoryId: string, signal?: AbortSignal): Promise<CategoryPhotos>;
   uploadPhoto(categoryId: string, file: File): Promise<UploadedPhoto>;
@@ -174,6 +184,10 @@ export function createApiClient(baseUrl: string): ApiClient {
   }
 
   return {
+    getConfig(signal) {
+      return request<ServerConfig>('/api/config', { signal });
+    },
+
     async listCategories(signal) {
       const { categories } = await request<{ categories: Category[] }>('/api/categories', { signal });
       return categories;

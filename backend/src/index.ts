@@ -41,6 +41,7 @@ const app = createApp({
     storage,
     logger,
     onPhotoCreated: (photo, image) => void tagging.tagInBackground(photo, image),
+    describeImage: ai ? (image) => tagging.describe(image) : null,
   }),
   outfitService: new OutfitService({ photos, tagging, trends, weather, ai }),
   shoppingService: new ShoppingService({ photos, categories, tagging, trends, weather, ai }),

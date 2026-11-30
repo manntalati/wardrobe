@@ -87,6 +87,7 @@ export const SHOPPING: ShoppingSuggestions = {
 
 export function fakeClient(overrides: Partial<ApiClient> = {}): ApiClient {
   return {
+    getConfig: vi.fn(async () => ({ ai_enabled: true, max_upload_bytes: 10485760 })),
     listCategories: vi.fn(async () => CATEGORIES),
     getCategoryPhotos: vi.fn(async (id: string) => ({ category: id, photos: [] })),
     uploadPhoto: vi.fn(),

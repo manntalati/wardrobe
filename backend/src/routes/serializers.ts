@@ -23,6 +23,7 @@ export function serializePhoto(photo: Photo) {
     category_id: photo.categoryId,
     url: photo.url,
     uploaded_at: photo.uploadedAt.toISOString(),
+    description: photo.description,
   };
 }
 
