@@ -1,7 +1,8 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
-import type { ApiClient, Occasion, Outfit, OutfitSuggestions } from '../api/client';
-import { ItemThumbs } from '../components/ItemThumbs';
+import type { ApiClient, Occasion, OutfitSuggestions } from '../api/client';
+import { LayerPlanBanner } from '../components/LayerPlanBanner';
 import { LocationPicker } from '../components/LocationPicker';
+import { OutfitBoard } from '../components/OutfitBoard';
 import { RequestError } from '../components/RequestError';
 import { TrendsPanel } from '../components/TrendsPanel';
 import { WeatherCard } from '../components/WeatherCard';
@@ -34,19 +35,32 @@ export function OutfitsView({ client, location, onLocationChange, unit, onUnitCh
   const [changingLocation, setChangingLocation] = useState(false);
   const [occasion, setOccasion] = useState<Occasion>('everyday');
   const [notes, setNotes] = useState('');
+  const [focusTrend, setFocusTrend] = useState<string | null>(null);
   const suggestions = useRequest<OutfitSuggestions>();
   const resultsRef = useRef<HTMLDivElement>(null);
 
-  function suggest(event?: FormEvent<HTMLFormElement>) {
+  function suggest(event?: FormEvent<HTMLFormElement>, trend: string | null = focusTrend) {
     event?.preventDefault();
     if (!location) return;
     void suggestions.run((signal) =>
       client.suggestOutfits(
-        { latitude: location.latitude, longitude: location.longitude, occasion, notes: notes.trim() || undefined },
+        {
+          latitude: location.latitude,
+          longitude: location.longitude,
+          occasion,
+          notes: notes.trim() || undefined,
+          trend: trend ?? undefined,
+        },
         signal,
       ),
     );
     resultsRef.current?.focus();
+  }
+
+  function buildAroundTrend(trend: string) {
+    setFocusTrend(trend);
+    suggest(undefined, trend);
+    resultsRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   }
 
   const showPicker = !location || changingLocation;
@@ -124,6 +138,19 @@ export function OutfitsView({ client, location, onLocationChange, unit, onUnitCh
               value={notes}
               onChange={(event) => setNotes(event.target.value)}
             />
+            {focusTrend && (
+              <p className="trend-focus">
+                <span className="chip">Trend: {focusTrend}</span>
+                <button
+                  type="button"
+                  className="link-button"
+                  aria-label={`Stop focusing on ${focusTrend}`}
+                  onClick={() => setFocusTrend(null)}
+                >
+                  Clear
+                </button>
+              </p>
+            )}
             <button type="submit" className="button" disabled={suggestions.state.status === 'loading'}>
               {suggestions.state.status === 'loading' ? 'Picking outfits…' : 'Suggest outfits'}
             </button>
@@ -145,7 +172,13 @@ export function OutfitsView({ client, location, onLocationChange, unit, onUnitCh
         )}
 
         {suggestions.state.status === 'ready' && (
-          <OutfitResults result={suggestions.state.data} onShopFor={onShopFor} onGoToCloset={onGoToCloset} />
+          <OutfitResults
+            result={suggestions.state.data}
+            unit={unit}
+            onShopFor={onShopFor}
+            onGoToCloset={onGoToCloset}
+            onBuildAroundTrend={buildAroundTrend}
+          />
         )}
       </div>
     </>
@@ -154,15 +187,21 @@ export function OutfitsView({ client, location, onLocationChange, unit, onUnitCh
 
 function OutfitResults({
   result,
+  unit,
   onShopFor,
   onGoToCloset,
+  onBuildAroundTrend,
 }: {
   result: OutfitSuggestions;
+  unit: TemperatureUnit;
   onShopFor: (needs: string) => void;
   onGoToCloset: () => void;
+  onBuildAroundTrend: (trend: string) => void;
 }) {
   return (
     <>
+      <LayerPlanBanner plan={result.layer_plan} unit={unit} />
+
       {result.outfits.length === 0 ? (
         <div className="state-message">
           <p>Couldn’t put together a full outfit from your closet for today.</p>
@@ -173,7 +212,7 @@ function OutfitResults({
       ) : (
         <ul className="outfit-list" aria-label="Suggested outfits">
           {result.outfits.map((outfit, i) => (
-            <OutfitCard key={`${i}-${outfit.title}`} outfit={outfit} />
+            <OutfitBoard key={`${i}-${outfit.title}`} outfit={outfit} />
           ))}
         </ul>
       )}
@@ -205,29 +244,9 @@ function OutfitResults({
         </p>
       )}
 
-      {result.trends && <TrendsPanel trends={result.trends} />}
+      {result.trends && (
+        <TrendsPanel trends={result.trends} matches={result.trend_matches} onBuildAround={onBuildAroundTrend} />
+      )}
     </>
-  );
-}
-
-function OutfitCard({ outfit }: { outfit: Outfit }) {
-  return (
-    <li className="card outfit-card">
-      <ItemThumbs items={outfit.items} />
-      <div className="outfit-card__body">
-        <h2 className="outfit-card__title">{outfit.title}</h2>
-        <p>{outfit.why_it_works}</p>
-        {outfit.trend_connection && (
-          <p className="outfit-card__trend">
-            <strong>On trend:</strong> {outfit.trend_connection}
-          </p>
-        )}
-        {outfit.styling_tip && (
-          <p className="outfit-card__tip">
-            <strong>Tip:</strong> {outfit.styling_tip}
-          </p>
-        )}
-      </div>
-    </li>
   );
 }

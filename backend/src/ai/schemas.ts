@@ -6,6 +6,11 @@ export const ROLES = ['top', 'bottom', 'one_piece', 'outerwear', 'footwear', 'ac
 export const WARMTH = ['very_light', 'light', 'medium', 'warm', 'very_warm'] as const;
 export const FORMALITY = ['athletic', 'casual', 'smart_casual', 'business', 'formal'] as const;
 export const SEASONS = ['spring', 'summer', 'fall', 'winter'] as const;
+/** Where a top sits in a layered outfit: worn against the body, over a base, or as the outermost layer. */
+export const LAYERS = ['base', 'mid', 'outer', 'none'] as const;
+export const BULK = ['thin', 'medium', 'bulky'] as const;
+/** Positions in an assembled outfit. */
+export const SLOTS = ['base', 'mid', 'outer', 'one_piece', 'bottom', 'footwear', 'accessory'] as const;
 
 export const ClothingAttributesSchema = z.strictObject({
   is_clothing: z
@@ -19,6 +24,15 @@ export const ClothingAttributesSchema = z.strictObject({
   pattern: z.string().describe('"solid", "striped", "plaid", "floral", etc.'),
   material: z.string().describe('Best guess at the fabric, e.g. "cotton jersey", "wool", "denim", "leather".'),
   role: z.enum(ROLES).describe('Where it goes in an outfit.'),
+  layer: z
+    .enum(LAYERS)
+    .describe(
+      'For tops and outerwear: "base" is worn against the body (t-shirt, tank, shirt, blouse, turtleneck); ' +
+        '"mid" goes over a base (sweater, hoodie, cardigan, fleece, vest, overshirt); ' +
+        '"outer" is the outermost layer (jacket, coat, parka, blazer, trench). "none" for everything else.',
+    ),
+  bulk: z.enum(BULK).describe('How much room it takes up under another layer. A chunky knit or puffer is "bulky".'),
+  hooded: z.boolean().describe('True if it has a hood.'),
   warmth: z.enum(WARMTH).describe('How warm it is to wear.'),
   formality: z.enum(FORMALITY),
   water_resistant: z.boolean(),
@@ -31,7 +45,14 @@ export const OutfitPlanSchema = z.strictObject({
   outfits: z.array(
     z.strictObject({
       title: z.string().describe('A short, evocative name for the outfit.'),
-      item_ids: z.array(z.string()).describe('IDs of closet items in this outfit, exactly as given.'),
+      pieces: z
+        .array(
+          z.strictObject({
+            item_id: z.string().describe('A closet item id, exactly as given.'),
+            slot: z.enum(SLOTS).describe('Where the item is worn in this outfit.'),
+          }),
+        )
+        .describe('Every item in the outfit with its slot. At most one item per slot, except accessories.'),
       why_it_works: z.string().describe('One or two sentences tying the outfit to the weather and occasion.'),
       trend_connection: z
         .string()
@@ -42,6 +63,14 @@ export const OutfitPlanSchema = z.strictObject({
   missing_pieces: z
     .array(z.string())
     .describe('Pieces the closet lacks for this weather or occasion. Empty if nothing important is missing.'),
+  trend_matches: z
+    .array(
+      z.strictObject({
+        trend: z.string().describe('A trend name exactly as given in the trend report.'),
+        item_ids: z.array(z.string()).describe('Closet items that already fit this trend.'),
+      }),
+    )
+    .describe('For each current trend, the closet items that fit it. Leave out trends nothing fits.'),
 });
 export type OutfitPlan = z.infer<typeof OutfitPlanSchema>;
 
@@ -80,3 +109,24 @@ export const ShoppingPlanSchema = z.strictObject({
   ),
 });
 export type ShoppingPlan = z.infer<typeof ShoppingPlanSchema>;
+
+/** A box around one item, as fractions (0 to 1) of the image's width and height. */
+export const ItemBoxSchema = z.strictObject({
+  left: z.number(),
+  top: z.number(),
+  right: z.number(),
+  bottom: z.number(),
+});
+export type ItemBox = z.infer<typeof ItemBoxSchema>;
+
+export const DetectedItemsSchema = z.strictObject({
+  items: z.array(
+    z.strictObject({
+      box: ItemBoxSchema.describe(
+        'Tight box around the whole item, as fractions of the image: left/right of its width, top/bottom of its height.',
+      ),
+      attributes: ClothingAttributesSchema,
+    }),
+  ),
+});
+export type DetectedItems = z.infer<typeof DetectedItemsSchema>;

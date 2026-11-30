@@ -55,15 +55,37 @@ describe('POST /api/outfits/suggestions', () => {
     expect(res.body.outfits).toEqual([
       {
         title: 'Easy layers',
-        items: [
-          expect.objectContaining({ id: 'photo_124', category_id: 'bottoms', description: 'White cotton tee' }),
-          expect.objectContaining({ id: 'photo_123', category_id: 'tops' }),
+        layers: [
+          {
+            slot: 'base',
+            item: expect.objectContaining({ id: 'photo_124', category_id: 'bottoms', description: 'White cotton tee', layer: 'base' }),
+          },
+          { slot: 'mid', item: expect.objectContaining({ id: 'photo_123', category_id: 'tops' }) },
         ],
+        one_piece: null,
+        bottom: null,
+        footwear: null,
+        accessories: [],
+        warmth: { score: 2, target: 7, fit: 'too_cool' },
+        warnings: ['No bottom in this outfit.', 'Probably not warm enough for the coldest part of the day.'],
         why_it_works: 'Light layers for a mild day.',
         trend_connection: '',
         styling_tip: 'Half-tuck the tee.',
       },
     ]);
+    // Chicago: feels like -1°C at the coldest, dry.
+    expect(res.body.layer_plan).toEqual({
+      layer_count: 3,
+      layers: ['base', 'mid', 'outer'],
+      carry_layer: false,
+      wet: false,
+      coldest_c: -1,
+      coldest_f: 31,
+      warmest_c: 4,
+      warmest_f: 39,
+      accessories: ['beanie', 'scarf', 'gloves'],
+    });
+    expect(res.body.trend_matches).toEqual([]);
     expect(res.body.weather.current).toMatchObject({ temperature_c: 3, temperature_f: 38, conditions: 'Overcast' });
     expect(res.body.weather.today).toMatchObject({ high_f: 39, low_f: 31 });
     expect(res.body.trends).toMatchObject({ season: 'Winter 2026–27', summary: 'Soft tailoring and warm neutrals.' });
@@ -71,6 +93,8 @@ describe('POST /api/outfits/suggestions', () => {
     const [call] = ctx.ai!.outfitCalls;
     expect(call?.occasion).toBe('Work in an office');
     expect(call?.notes).toBe('Lots of walking');
+    expect(call?.layerPlan.layerCount).toBe(3);
+    expect(call?.focusTrend).toBeNull();
     expect(call?.items.map((item) => item.id).sort()).toEqual(['photo_123', 'photo_124']);
     expect(ctx.ai!.trendCalls).toEqual([
       { seasonLabel: 'Fall 2026', hemisphere: 'northern', today: '2026-11-30' },
@@ -114,21 +138,26 @@ describe('POST /api/outfits/suggestions', () => {
       outfits: [
         {
           title: 'Real',
-          item_ids: ['photo_123', 'photo_999', 'photo_123'],
+          pieces: [
+            { item_id: 'photo_123', slot: 'base' },
+            { item_id: 'photo_999', slot: 'bottom' },
+            { item_id: 'photo_123', slot: 'mid' },
+          ],
           why_it_works: '',
           trend_connection: '',
           styling_tip: '',
         },
-        { title: 'Imaginary', item_ids: ['photo_999'], why_it_works: '', trend_connection: '', styling_tip: '' },
+        { title: 'Imaginary', pieces: [{ item_id: 'photo_999', slot: 'base' }], why_it_works: '', trend_connection: '', styling_tip: '' },
       ],
       missing_pieces: ['A warm coat'],
+      trend_matches: [],
     });
     await seedCloset(ctx, ['tops', 'bottoms']);
 
     const res = await request(ctx.app).post('/api/outfits/suggestions').send(CHICAGO).expect(200);
 
     expect(res.body.outfits.map((o: { title: string }) => o.title)).toEqual(['Real']);
-    expect(res.body.outfits[0].items.map((i: { id: string }) => i.id)).toEqual(['photo_123']);
+    expect(res.body.outfits[0].layers.map((l: { item: { id: string } }) => l.item.id)).toEqual(['photo_123']);
     expect(res.body.missing_pieces).toEqual(['A warm coat']);
   });
 

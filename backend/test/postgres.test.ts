@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from '../src/db/migrate.js';
+import { PgCaptureRepository } from '../src/repositories/postgres/capture.repository.js';
 import { PgCategoryRepository } from '../src/repositories/postgres/category.repository.js';
 import { PgPhotoRepository } from '../src/repositories/postgres/photo.repository.js';
 import { PgTrendReportRepository } from '../src/repositories/postgres/trend-report.repository.js';
@@ -61,10 +62,10 @@ describe.skipIf(!databaseUrl)('Postgres repositories', () => {
   });
 
   it('creates photos and lists them newest first with counts', async () => {
-    const untagged = { description: null, attributes: null };
-    const older = { id: 'photo_a', categoryId: 'tops', url: 'https://x/a.png', uploadedAt: new Date('2026-11-30T10:00:00Z'), ...untagged };
-    const newer = { id: 'photo_b', categoryId: 'tops', url: 'https://x/b.png', uploadedAt: new Date('2026-11-30T11:00:00Z'), ...untagged };
-    const shoe = { id: 'photo_c', categoryId: 'shoes', url: 'https://x/c.png', uploadedAt: new Date('2026-11-30T12:00:00Z'), ...untagged };
+    const untagged = { description: null, attributes: null, captureId: null };
+    const older = { id: 'photo_a', categoryId: 'tops', url: 'https://x/a.png', uploadedAt: new Date('2026-11-30T10:00:00Z'), storageKey: 'photos/a.webp', ...untagged };
+    const newer = { id: 'photo_b', categoryId: 'tops', url: 'https://x/b.png', uploadedAt: new Date('2026-11-30T11:00:00Z'), storageKey: 'photos/b.webp', ...untagged };
+    const shoe = { id: 'photo_c', categoryId: 'shoes', url: 'https://x/c.png', uploadedAt: new Date('2026-11-30T12:00:00Z'), storageKey: 'photos/c.webp', ...untagged };
 
     expect(await photos.create(older)).toEqual(older);
     await photos.create(newer);
@@ -100,9 +101,33 @@ describe.skipIf(!databaseUrl)('Postgres repositories', () => {
     expect(await trendReports.findLatest('2026-summer-southern', new Date(0))).toBeNull();
   });
 
+  it('stores captures and the items cut from them, and deletes items', async () => {
+    const captures = new PgCaptureRepository(pool);
+    await captures.create({ id: 'capture_x', url: 'https://x/c.jpg', storageKey: 'captures/x.jpg', uploadedAt: new Date('2026-11-30T09:00:00Z') });
+    const box = { left: 0.1, top: 0.2, right: 0.5, bottom: 0.9 };
+
+    const item = await photos.create({
+      id: 'photo_cut',
+      categoryId: 'shoes',
+      url: 'https://x/cut.webp',
+      uploadedAt: new Date('2026-11-30T09:00:00Z'),
+      storageKey: 'photos/cut.webp',
+      captureId: 'capture_x',
+      cropBox: box,
+    });
+
+    expect(item).toMatchObject({ captureId: 'capture_x', storageKey: 'photos/cut.webp' });
+    expect(await photos.findById('photo_cut')).toEqual(item);
+    const { rows } = await pool.query('SELECT crop_box FROM photos WHERE photo_id = $1', ['photo_cut']);
+    expect(rows[0].crop_box).toEqual(box);
+    expect(await photos.delete('photo_cut')).toBe(true);
+    expect(await photos.delete('photo_cut')).toBe(false);
+    expect(await photos.findById('photo_cut')).toBeNull();
+  });
+
   it('rejects photos for a category that does not exist', async () => {
     await expect(
-      photos.create({ id: 'photo_z', categoryId: 'hats', url: 'https://x/z.png', uploadedAt: new Date() }),
+      photos.create({ id: 'photo_z', categoryId: 'hats', url: 'https://x/z.png', uploadedAt: new Date(), storageKey: 'photos/z.webp' }),
     ).rejects.toThrow(/foreign key/);
   });
 });

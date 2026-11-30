@@ -62,7 +62,7 @@ export class TaggingService {
     if (!this.enabled) return { tagged: photos.filter((p) => p.attributes), failed: 0 };
     let failed = 0;
     const results = await mapWithConcurrency(photos, BACKFILL_CONCURRENCY, async (photo) => {
-      if (photo.attributes) return photo;
+      if (!needsTagging(photo)) return photo;
       try {
         return await this.tag(photo);
       } catch (err) {
@@ -89,4 +89,9 @@ async function fetchImageOverHttp(url: string): Promise<Buffer> {
   const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`Fetching ${url} failed with ${res.status}`);
   return Buffer.from(await res.arrayBuffer());
+}
+
+/** Untagged, or tagged before layering attributes existed. */
+export function needsTagging(photo: Photo): boolean {
+  return !photo.attributes || photo.attributes.layer === undefined;
 }

@@ -9,9 +9,11 @@ interface Props {
   /** Bumped by the app when photos were added elsewhere, to reload the list. */
   version: number;
   onAddPhotos: (categoryId: string) => void;
+  onPhotoRemoved: (categoryId: string) => void;
 }
 
-export function ClosetView({ client, category, version, onAddPhotos }: Props) {
+export function ClosetView({ client, category, version, onAddPhotos, onPhotoRemoved }: Props) {
+  const [notice, setNotice] = useState<string | null>(null);
   // Photos are tagged with the category they belong to, so switching categories
   // shows a loading state instead of the previous category's photos.
   const [photos, setPhotos] = useState<{ categoryId: string; state: AsyncState<Photo[]> } | null>(null);
@@ -33,6 +35,22 @@ export function ClosetView({ client, category, version, onAddPhotos }: Props) {
     return () => controller.abort();
   }, [client, activeId, attempt, version]);
 
+  async function remove(photo: Photo) {
+    if (!window.confirm(`Remove ${photo.description ?? 'this item'} from your closet?`)) return;
+    try {
+      await client.deletePhoto(photo.id);
+      setPhotos((prev) =>
+        prev && prev.state.status === 'ready'
+          ? { ...prev, state: { status: 'ready', data: prev.state.data.filter((p) => p.id !== photo.id) } }
+          : prev,
+      );
+      onPhotoRemoved(activeId);
+      setNotice('Removed.');
+    } catch (err) {
+      setNotice(`Couldn’t remove it. ${errorMessage(err)}`);
+    }
+  }
+
   return (
     <>
       <header className="main__header">
@@ -47,6 +65,10 @@ export function ClosetView({ client, category, version, onAddPhotos }: Props) {
         </button>
       </header>
 
+      <div className="notice" role="status" aria-live="polite">
+        {notice}
+      </div>
+
       <PhotoGrid
         photos={activePhotos}
         categoryName={category.name}
@@ -55,6 +77,7 @@ export function ClosetView({ client, category, version, onAddPhotos }: Props) {
           setAttempt((n) => n + 1);
         }}
         onAddPhoto={() => onAddPhotos(activeId)}
+        onRemove={remove}
       />
     </>
   );

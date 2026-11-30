@@ -8,3 +8,7 @@ export function newPhotoId(): string {
 export function newTrendReportId(): string {
   return `trend_${randomBytes(8).toString('hex')}`;
 }
+
+export function newCaptureId(): string {
+  return `capture_${randomBytes(8).toString('hex')}`;
+}

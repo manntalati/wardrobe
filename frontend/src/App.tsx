@@ -106,17 +106,23 @@ export function App({ client = defaultClient }: { client?: ApiClient }) {
     [showView],
   );
 
-  function handlePhotoUploaded(photo: UploadedPhoto) {
+  function adjustCount(categoryId: string, delta: number) {
     setCategories((prev) =>
       prev.status === 'ready'
         ? {
             ...prev,
             data: prev.data.map((category) =>
-              category.id === photo.category_id ? { ...category, photo_count: category.photo_count + 1 } : category,
+              category.id === categoryId
+                ? { ...category, photo_count: Math.max(0, category.photo_count + delta) }
+                : category,
             ),
           }
         : prev,
     );
+  }
+
+  function handlePhotoUploaded(photo: UploadedPhoto) {
+    adjustCount(photo.category_id, 1);
     setClosetStale(true);
   }
 
@@ -206,6 +212,7 @@ export function App({ client = defaultClient }: { client?: ApiClient }) {
                   category={activeCategory}
                   version={closetVersion}
                   onAddPhotos={(categoryId) => addPhotos(categoryId)}
+                  onPhotoRemoved={(categoryId) => adjustCount(categoryId, -1)}
                 />
               ) : (
                 categories.status === 'ready' && (

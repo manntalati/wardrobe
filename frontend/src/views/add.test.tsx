@@ -2,13 +2,17 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
-import { ApiError, type UploadedPhoto } from '../api/client';
+import { ApiError, type CaptureResult, type UploadedPhoto } from '../api/client';
 import { fakeClient } from '../test/fixtures';
 
 const png = (name: string) => new File(['png'], name, { type: 'image/png' });
 
 function uploaded(categoryId: string, description: string | null, id = 'photo_9'): UploadedPhoto {
   return { id, category_id: categoryId, url: `https://cdn.example.com/${id}.jpg`, uploaded_at: '2026-11-30T20:00:00Z', description };
+}
+
+function captured(...items: UploadedPhoto[]): CaptureResult {
+  return { capture: { id: 'capture_1', url: 'https://cdn.example.com/capture.jpg', uploaded_at: '2026-11-30T20:00:00Z' }, items, skipped: 0 };
 }
 
 function sections() {
@@ -20,20 +24,36 @@ function queue() {
 }
 
 describe('Add photos', () => {
-  it('sorts several photos into categories automatically when AI is on', async () => {
+  it('cuts every item out of each photo and sorts them when AI is on', async () => {
     const user = userEvent.setup();
-    const results = [uploaded('shoes', 'White leather sneakers', 'photo_a'), uploaded('tops', 'Rust tee', 'photo_b')];
-    const client = fakeClient({ uploadPhoto: vi.fn(async () => results.shift()!) });
+    const results = [
+      {
+        ...captured(
+          uploaded('tops', 'Navy hoodie', 'photo_a'),
+          uploaded('bottoms', 'Dark jeans', 'photo_b'),
+          uploaded('shoes', 'White sneakers', 'photo_c'),
+        ),
+        skipped: 1,
+      },
+      captured(uploaded('tops', 'Rust tee', 'photo_d')),
+    ];
+    const client = fakeClient({ addCapture: vi.fn(async () => results.shift()!) });
     render(<App client={client} />);
 
     await user.click(within(sections()).getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(screen.getByLabelText('Category')).toHaveValue('auto'));
     await user.upload(screen.getByLabelText('Choose photos'), [png('glasses-1.jpg'), png('glasses-2.jpg')]);
 
-    await waitFor(() => expect(within(queue()).getAllByText(/·/)).toHaveLength(2));
-    expect(within(queue()).getByText('Shoes · White leather sneakers')).toBeInTheDocument();
-    expect(within(queue()).getByText('Tops · Rust tee')).toBeInTheDocument();
-    expect(client.uploadPhoto).toHaveBeenCalledWith('auto', expect.any(File));
+    expect(await within(queue()).findByText('Found 3 items (1 skipped)')).toBeInTheDocument();
+    expect(await within(queue()).findByText('Tops · Rust tee')).toBeInTheDocument();
+    const found = within(queue()).getByRole('list', { name: 'Items found in glasses-1.jpg' });
+    expect(within(found).getAllByRole('img').map((img) => img.getAttribute('alt'))).toEqual([
+      'Navy hoodie',
+      'Dark jeans',
+      'White sneakers',
+    ]);
+    expect(client.addCapture).toHaveBeenCalledTimes(2);
+    expect(client.uploadPhoto).not.toHaveBeenCalled();
     expect(screen.getByRole('status')).toHaveTextContent('2 added');
   });
 
@@ -78,54 +98,52 @@ describe('Add photos', () => {
   it('skips photos that are not clothing', async () => {
     const user = userEvent.setup();
     const client = fakeClient({
-      uploadPhoto: vi.fn().mockRejectedValue(new ApiError(422, 'not_clothing', 'This photo doesn’t look like clothing')),
+      addCapture: vi.fn().mockRejectedValue(new ApiError(422, 'no_items_found', 'Couldn’t find any clothing')),
     });
     window.history.replaceState(null, '', '/?view=add');
     render(<App client={client} />);
 
     await user.upload(await screen.findByLabelText('Choose photos'), png('dog.jpg'));
 
-    expect(await within(queue()).findByText('Skipped: doesn’t look like clothing')).toBeInTheDocument();
+    expect(await within(queue()).findByText('Skipped: no clothing found')).toBeInTheDocument();
     expect(within(queue()).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   });
 
   it('retries a failed upload with the category chosen now', async () => {
     const user = userEvent.setup();
-    const uploadPhoto = vi
-      .fn()
-      .mockRejectedValueOnce(new ApiError(422, 'category_undetected', 'Couldn’t match this parka to a category. Choose one instead.'))
-      .mockResolvedValueOnce(uploaded('shoes', 'Parka'));
+    const addCapture = vi.fn().mockRejectedValueOnce(new ApiError(502, 'ai_failed', 'Claude API error 529: overloaded'));
+    const uploadPhoto = vi.fn().mockResolvedValueOnce(uploaded('shoes', 'Parka'));
     window.history.replaceState(null, '', '/?view=add');
-    render(<App client={fakeClient({ uploadPhoto })} />);
+    render(<App client={fakeClient({ addCapture, uploadPhoto })} />);
 
     await user.upload(await screen.findByLabelText('Choose photos'), png('parka.jpg'));
-    expect(await within(queue()).findByText(/Couldn’t match this parka/)).toBeInTheDocument();
+    expect(await within(queue()).findByText(/overloaded/)).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('Category'), 'shoes');
     await user.click(within(queue()).getByRole('button', { name: 'Retry' }));
 
     expect(await within(queue()).findByText('Shoes · Parka')).toBeInTheDocument();
-    expect(uploadPhoto).toHaveBeenNthCalledWith(1, 'auto', expect.any(File));
-    expect(uploadPhoto).toHaveBeenNthCalledWith(2, 'shoes', expect.any(File));
+    expect(addCapture).toHaveBeenCalledTimes(1);
+    expect(uploadPhoto).toHaveBeenCalledWith('shoes', expect.any(File));
   });
 
   it('uploads at most two photos at a time', async () => {
     const user = userEvent.setup();
-    const pending: ((photo: UploadedPhoto) => void)[] = [];
-    const uploadPhoto = vi.fn(() => new Promise<UploadedPhoto>((resolve) => pending.push(resolve)));
+    const pending: ((result: CaptureResult) => void)[] = [];
+    const addCapture = vi.fn(() => new Promise<CaptureResult>((resolve) => pending.push(resolve)));
     window.history.replaceState(null, '', '/?view=add');
-    render(<App client={fakeClient({ uploadPhoto })} />);
+    render(<App client={fakeClient({ addCapture })} />);
 
     await user.upload(await screen.findByLabelText('Choose photos'), [png('1.jpg'), png('2.jpg'), png('3.jpg')]);
 
-    await waitFor(() => expect(uploadPhoto).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(addCapture).toHaveBeenCalledTimes(2));
     expect(within(queue()).getAllByText('Waiting…')).toHaveLength(1);
-    pending.shift()!(uploaded('tops', 'Tee', 'photo_1'));
-    await waitFor(() => expect(uploadPhoto).toHaveBeenCalledTimes(3));
+    pending.shift()!(captured(uploaded('tops', 'Tee', 'photo_1')));
+    await waitFor(() => expect(addCapture).toHaveBeenCalledTimes(3));
   });
 
   it('refreshes the closet after uploads', async () => {
     const user = userEvent.setup();
-    const client = fakeClient({ uploadPhoto: vi.fn(async () => uploaded('shoes', 'Boots')) });
+    const client = fakeClient({ addCapture: vi.fn(async () => captured(uploaded('shoes', 'Boots'))) });
     render(<App client={client} />);
     await screen.findByRole('heading', { name: 'Shoes' });
     const loadsBefore = vi.mocked(client.getCategoryPhotos).mock.calls.length;
@@ -149,13 +167,13 @@ describe('Add photos', () => {
       delete: async (request: Request) => shared.delete(new URL(request.url).pathname),
     };
     vi.stubGlobal('caches', { open: async () => cache });
-    const client = fakeClient({ uploadPhoto: vi.fn(async () => uploaded('tops', 'Sage tee')) });
+    const client = fakeClient({ addCapture: vi.fn(async () => captured(uploaded('tops', 'Sage tee'))) });
     window.history.replaceState(null, '', '/?view=add&shared=1');
     render(<App client={client} />);
 
     expect(await screen.findByText('glasses 1.jpg')).toBeInTheDocument();
     expect(await screen.findByText('Tops · Sage tee')).toBeInTheDocument();
-    const [, file] = vi.mocked(client.uploadPhoto).mock.calls[0]!;
+    const [file] = vi.mocked(client.addCapture).mock.calls[0]!;
     expect(file).toMatchObject({ name: 'glasses 1.jpg', type: 'image/jpeg' });
     expect(shared.size).toBe(0);
     expect(window.location.search).toBe('?view=add');

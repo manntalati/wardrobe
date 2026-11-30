@@ -18,5 +18,10 @@ export function photosRouter(deps: { photoService: PhotoService; maxUploadBytes:
     res.status(201).json(serializePhoto(photo));
   });
 
+  router.delete('/:id', async (req, res) => {
+    await deps.photoService.delete(req.params.id);
+    res.status(204).end();
+  });
+
   return router;
 }

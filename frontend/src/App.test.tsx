@@ -26,6 +26,8 @@ function fakeClient(overrides: Partial<ApiClient> = {}): ApiClient {
       uploaded_at: '2026-11-30T20:00:00Z',
     })),
     getConfig: vi.fn(async () => ({ ai_enabled: false, max_upload_bytes: 10485760 })),
+    addCapture: vi.fn(),
+    deletePhoto: vi.fn(async () => {}),
     getWeather: vi.fn(),
     searchPlaces: vi.fn(),
     suggestOutfits: vi.fn(),
@@ -71,6 +73,36 @@ describe('App', () => {
     expect(screen.getByRole('heading', { name: 'Tops' })).toBeInTheDocument();
     expect(screen.getByText('2 items')).toBeInTheDocument();
     expect(client.getCategoryPhotos).toHaveBeenLastCalledWith('tops', expect.any(AbortSignal));
+  });
+
+  it('removes an item from the closet', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const client = fakeClient();
+    window.history.replaceState(null, '', '/?category=tops');
+    render(<App client={client} />);
+
+    const gallery = await screen.findByRole('list', { name: 'Tops photos' });
+    await user.click(within(gallery).getAllByRole('button', { name: /^Remove/ })[0]!);
+
+    expect(client.deletePhoto).toHaveBeenCalledWith('photo_2');
+    expect(within(gallery).getAllByRole('img')).toHaveLength(1);
+    expect(screen.getByText('1 item')).toBeInTheDocument();
+    expect(within(nav()).getByRole('button', { name: /Tops/ })).toHaveTextContent('1');
+  });
+
+  it('keeps the item when removal is cancelled', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const client = fakeClient();
+    window.history.replaceState(null, '', '/?category=tops');
+    render(<App client={client} />);
+
+    const gallery = await screen.findByRole('list', { name: 'Tops photos' });
+    await user.click(within(gallery).getAllByRole('button', { name: /^Remove/ })[0]!);
+
+    expect(client.deletePhoto).not.toHaveBeenCalled();
+    expect(within(gallery).getAllByRole('img')).toHaveLength(2);
   });
 
   it('lets the user retry when categories fail to load', async () => {

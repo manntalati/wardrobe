@@ -57,12 +57,35 @@ export interface Place {
   longitude: number;
 }
 
+export type LayerSlot = 'base' | 'mid' | 'outer';
+
 /** A closet item as it appears inside an outfit or shopping suggestion. */
 export interface ClosetItem {
   id: string;
   category_id: string;
   url: string;
   description: string | null;
+  layer?: LayerSlot | 'none' | null;
+}
+
+export interface CaptureResult {
+  capture: { id: string; url: string; uploaded_at: string };
+  /** Items cut out of the photo, each already sorted into a category and described. */
+  items: UploadedPhoto[];
+  skipped: number;
+}
+
+/** How many layers today's weather calls for. */
+export interface LayerPlan {
+  layer_count: 1 | 2 | 3;
+  layers: LayerSlot[];
+  carry_layer: boolean;
+  wet: boolean;
+  coldest_c: number;
+  coldest_f: number;
+  warmest_c: number;
+  warmest_f: number;
+  accessories: string[];
 }
 
 export interface Trends {
@@ -80,7 +103,14 @@ export interface Trends {
 
 export interface Outfit {
   title: string;
-  items: ClosetItem[];
+  /** Top layers, inner to outer. */
+  layers: { slot: LayerSlot; item: ClosetItem }[];
+  one_piece: ClosetItem | null;
+  bottom: ClosetItem | null;
+  footwear: ClosetItem | null;
+  accessories: ClosetItem[];
+  warmth: { score: number; target: number; fit: 'too_cool' | 'right' | 'too_warm' };
+  warnings: string[];
   why_it_works: string;
   trend_connection: string;
   styling_tip: string;
@@ -88,9 +118,12 @@ export interface Outfit {
 
 export interface OutfitSuggestions {
   weather: Weather;
+  layer_plan: LayerPlan;
   trends: Trends | null;
   outfits: Outfit[];
   missing_pieces: string[];
+  /** For each current trend, the closet items that already fit it. */
+  trend_matches: { trend: string; items: ClosetItem[] }[];
   skipped_items: number;
 }
 
@@ -144,10 +177,13 @@ export interface ApiClient {
   listCategories(signal?: AbortSignal): Promise<Category[]>;
   getCategoryPhotos(categoryId: string, signal?: AbortSignal): Promise<CategoryPhotos>;
   uploadPhoto(categoryId: string, file: File): Promise<UploadedPhoto>;
+  /** Uploads a photo of one or more items; each item is cut out, sorted and described. */
+  addCapture(file: File): Promise<CaptureResult>;
+  deletePhoto(photoId: string): Promise<void>;
   getWeather(at: Coordinates, signal?: AbortSignal): Promise<Weather>;
   searchPlaces(query: string, signal?: AbortSignal): Promise<Place[]>;
   suggestOutfits(
-    request: Coordinates & { occasion: Occasion; notes?: string },
+    request: Coordinates & { occasion: Occasion; notes?: string; trend?: string },
     signal?: AbortSignal,
   ): Promise<OutfitSuggestions>;
   suggestShopping(
@@ -202,6 +238,16 @@ export function createApiClient(baseUrl: string): ApiClient {
       form.append('category_id', categoryId);
       form.append('file', file);
       return request<UploadedPhoto>('/api/photos', { method: 'POST', body: form });
+    },
+
+    addCapture(file) {
+      const form = new FormData();
+      form.append('file', file);
+      return request<CaptureResult>('/api/captures', { method: 'POST', body: form });
+    },
+
+    async deletePhoto(photoId) {
+      await request<null>(`/api/photos/${encodeURIComponent(photoId)}`, { method: 'DELETE' });
     },
 
     getWeather({ latitude, longitude }, signal) {

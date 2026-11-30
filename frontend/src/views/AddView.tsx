@@ -15,6 +15,8 @@ interface QueueItem {
   categoryId: string;
   status: Status;
   message: string | null;
+  /** Items cut out of this photo (automatic mode). */
+  found: UploadedPhoto[];
 }
 
 interface Props {
@@ -91,20 +93,37 @@ export function AddView({ client, categories, aiEnabled, defaultCategoryId, rece
 
   async function upload(item: QueueItem) {
     update(item.key, { status: 'uploading', message: null });
+    const categoryName = (id: string) => categories.find((c) => c.id === id)?.name ?? id;
     try {
       const prepared = await prepareForUpload(item.file);
-      const photo = await client.uploadPhoto(item.categoryId, prepared);
-      const category = categories.find((c) => c.id === photo.category_id)?.name ?? photo.category_id;
-      update(item.key, {
-        status: 'done',
-        message: photo.description ? `${category} · ${photo.description}` : `Added to ${category}`,
-      });
-      onUploaded(photo);
+      if (item.categoryId === AUTO_CATEGORY) {
+        // Find every item in the photo and cut each one out.
+        const result = await client.addCapture(prepared);
+        const [only] = result.items;
+        const message =
+          result.items.length === 1 && only
+            ? `${categoryName(only.category_id)} · ${only.description ?? 'Added'}`
+            : `Found ${result.items.length} items`;
+        update(item.key, {
+          status: 'done',
+          message: result.skipped > 0 ? `${message} (${result.skipped} skipped)` : message,
+          found: result.items,
+        });
+        result.items.forEach(onUploaded);
+      } else {
+        const photo = await client.uploadPhoto(item.categoryId, prepared);
+        const category = categoryName(photo.category_id);
+        update(item.key, {
+          status: 'done',
+          message: photo.description ? `${category} · ${photo.description}` : `Added to ${category}`,
+        });
+        onUploaded(photo);
+      }
     } catch (err) {
-      const skipped = err instanceof ApiError && err.code === 'not_clothing';
+      const skipped = err instanceof ApiError && (err.code === 'not_clothing' || err.code === 'no_items_found');
       update(item.key, {
         status: skipped ? 'skipped' : 'failed',
-        message: skipped ? 'Skipped: doesn’t look like clothing' : errorMessage(err),
+        message: skipped ? 'Skipped: no clothing found' : errorMessage(err),
       });
     }
   }
@@ -121,6 +140,7 @@ export function AddView({ client, categories, aiEnabled, defaultCategoryId, rece
         categoryId: effectiveCategory,
         status: 'waiting',
         message: null,
+        found: [],
       });
     }
     if (items.length) {
@@ -242,7 +262,7 @@ export function AddView({ client, categories, aiEnabled, defaultCategoryId, rece
           </select>
           <p className="muted small">
             {effectiveCategory === AUTO_CATEGORY
-              ? 'Each photo is sorted into the right category, and photos that aren’t clothing are skipped.'
+              ? 'Every item in a photo, even several at once, is cut out into its own picture and sorted into the right category.'
               : effectiveCategory
                 ? 'Every photo you add now goes into this category.'
                 : 'Pick where these photos go.'}
@@ -278,6 +298,15 @@ export function AddView({ client, categories, aiEnabled, defaultCategoryId, rece
                 <div className="upload-item__text">
                   <span className="upload-item__name">{item.file.name || 'Photo'}</span>
                   <span className="upload-item__status">{statusText(item)}</span>
+                  {item.found.length > 1 && (
+                    <ul className="upload-item__found" aria-label={`Items found in ${item.file.name || 'photo'}`}>
+                      {item.found.map((photo) => (
+                        <li key={photo.id}>
+                          <img src={photo.url} alt={photo.description ?? 'Item'} title={photo.description ?? undefined} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
                 {item.status === 'failed' && (
                   <button type="button" className="button button--secondary button--small" onClick={() => retry(item)}>
@@ -312,7 +341,7 @@ function statusText(item: QueueItem): string {
     case 'waiting':
       return item.categoryId ? 'Waiting…' : 'Choose a category above';
     case 'uploading':
-      return item.categoryId === AUTO_CATEGORY ? 'Uploading and recognising…' : 'Uploading…';
+      return item.categoryId === AUTO_CATEGORY ? 'Finding and cutting out items…' : 'Uploading…';
     default:
       return item.message ?? '';
   }

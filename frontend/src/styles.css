@@ -120,6 +120,8 @@ input {
 }
 
 .main {
+  /* Keeps stacked outfit images below the sticky header and tab bar. */
+  isolation: isolate;
   padding: 32px clamp(16px, 4vw, 48px) 48px;
 }
 
@@ -249,16 +251,49 @@ input {
 }
 
 .photo-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.photo-card__remove {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.photo-card:hover .photo-card__remove,
+.photo-card__remove:focus-visible {
+  opacity: 1;
+}
+
+/* No hover on touch screens: keep the button visible. */
+@media (hover: none) {
+  .photo-card__remove {
+    opacity: 1;
+  }
 }
 
 .photo-card__link {
   display: flex;
   align-items: center;
   justify-content: center;
-  aspect-ratio: 3 / 4;
+  /* Item images are uniform squares (see backend lib/item-image.ts). */
+  aspect-ratio: 1 / 1;
   overflow: hidden;
   border-radius: var(--radius);
   background: var(--surface-muted);
@@ -268,7 +303,7 @@ input {
 .photo-card__link img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   transition: transform 200ms ease;
 }
 
@@ -288,7 +323,7 @@ input {
 }
 
 .photo-card--skeleton {
-  aspect-ratio: 3 / 4;
+  aspect-ratio: 1 / 1;
   border-radius: var(--radius);
   background: var(--surface-muted);
   animation: pulse 1.4s ease-in-out infinite;
@@ -493,6 +528,23 @@ input {
 .upload-item__status {
   color: var(--text-muted);
   font-size: 0.875rem;
+}
+
+.upload-item__found {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.upload-item__found img {
+  display: block;
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  object-fit: cover;
 }
 
 .upload-item--uploading .upload-item__thumb,
@@ -802,7 +854,7 @@ input {
 .item-thumbs img {
   display: block;
   width: 100%;
-  aspect-ratio: 3 / 4;
+  aspect-ratio: 1 / 1;
   border-radius: 8px;
   background: var(--surface-muted);
   object-fit: cover;
@@ -864,6 +916,183 @@ input {
 .trends-panel a,
 .suggestion-card a {
   color: var(--accent);
+}
+
+/* Layering */
+
+.layer-plan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+
+.layer-plan__layers {
+  display: flex;
+  gap: 4px;
+}
+
+.layer-pill {
+  padding: 2px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.layer-pill--on {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.layer-plan__text {
+  flex: 1 1 260px;
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.trend-focus {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.outfit-board {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.outfit-board__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.outfit-board__title {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.warmth {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.warmth--right {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.warmth--too_cool,
+.warmth--too_warm {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+}
+
+/* Items are uniform squares, so they line up like a flat lay. */
+.outfit-board__flatlay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.outfit-board__flatlay figure {
+  margin: 0;
+}
+
+.outfit-board__flatlay figcaption {
+  margin-top: 6px;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.layer-stack__tiles {
+  display: flex;
+}
+
+.layer-stack__tiles img,
+.flatlay-piece img {
+  position: relative;
+  display: block;
+  width: 132px;
+  height: 132px;
+  border: 2px solid var(--surface);
+  border-radius: 12px;
+  background: var(--surface-muted);
+  box-shadow: var(--shadow);
+  object-fit: cover;
+}
+
+.layer-stack__tiles img + img {
+  margin-left: -52px;
+  margin-top: 14px;
+}
+
+.layer-stack__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.flatlay-piece {
+  width: 132px;
+}
+
+.flatlay-piece--accessories {
+  width: auto;
+  max-width: 220px;
+}
+
+.flatlay-accessories {
+  display: flex;
+  gap: 6px;
+}
+
+.flatlay-accessories img {
+  width: 64px;
+  height: 64px;
+}
+
+.layer-tag {
+  display: inline-block;
+  margin-right: 2px;
+  color: var(--text-muted);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.outfit-board__notes p {
+  margin: 0 0 8px;
+}
+
+.outfit-warnings {
+  margin: 4px 0 0;
+  padding: 10px 14px 10px 30px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  font-size: 0.875rem;
+}
+
+.trends-panel__owned {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 8px;
 }
 
 /* Shop */
@@ -960,7 +1189,7 @@ input {
 
   .sidebar {
     position: sticky;
-    z-index: 1;
+    z-index: 2;
     height: auto;
     padding: calc(12px + env(safe-area-inset-top)) 0 12px;
     border-right: 0;
@@ -1023,6 +1252,20 @@ input {
 
   .sidebar__heading {
     display: none;
+  }
+
+  .layer-stack__tiles img,
+  .flatlay-piece img {
+    width: 104px;
+    height: 104px;
+  }
+
+  .layer-stack__tiles img + img {
+    margin-left: -44px;
+  }
+
+  .flatlay-piece {
+    width: 104px;
   }
 
   .outfit-controls,

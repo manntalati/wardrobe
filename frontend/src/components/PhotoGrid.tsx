@@ -7,11 +7,12 @@ interface Props {
   categoryName: string;
   onRetry: () => void;
   onAddPhoto: () => void;
+  onRemove?: (photo: Photo) => void;
 }
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
-export function PhotoGrid({ photos, categoryName, onRetry, onAddPhoto }: Props) {
+export function PhotoGrid({ photos, categoryName, onRetry, onAddPhoto, onRemove }: Props) {
   if (photos.status === 'loading') {
     return (
       <ul className="photo-grid" aria-busy="true" aria-label="Loading photos">
@@ -47,18 +48,38 @@ export function PhotoGrid({ photos, categoryName, onRetry, onAddPhoto }: Props) 
   return (
     <ul className="photo-grid" aria-label={`${categoryName} photos`}>
       {photos.data.map((photo) => (
-        <PhotoCard key={photo.id} photo={photo} categoryName={categoryName} />
+        <PhotoCard key={photo.id} photo={photo} categoryName={categoryName} onRemove={onRemove} />
       ))}
     </ul>
   );
 }
 
-function PhotoCard({ photo, categoryName }: { photo: Photo; categoryName: string }) {
+function PhotoCard({
+  photo,
+  categoryName,
+  onRemove,
+}: {
+  photo: Photo;
+  categoryName: string;
+  onRemove?: (photo: Photo) => void;
+}) {
   const [broken, setBroken] = useState(false);
   const uploaded = dateFormat.format(new Date(photo.uploaded_at));
 
   return (
     <li className="photo-card">
+      {onRemove && (
+        <button
+          type="button"
+          className="photo-card__remove"
+          aria-label={`Remove ${photo.description ?? 'this item'}`}
+          onClick={() => onRemove(photo)}
+        >
+          <svg viewBox="0 0 24 24" width={16} height={16} fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
+      )}
       <a href={photo.url} target="_blank" rel="noreferrer" className="photo-card__link">
         {broken ? (
           <span className="photo-card__broken">Image unavailable</span>

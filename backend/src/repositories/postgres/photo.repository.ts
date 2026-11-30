@@ -9,19 +9,29 @@ interface PhotoRow {
   uploaded_at: Date;
   description: string | null;
   attributes: ClothingAttributes | null;
+  storage_key: string | null;
+  capture_id: string | null;
 }
 
-const COLUMNS = 'photo_id, category_id, url, uploaded_at, description, attributes';
+const COLUMNS = 'photo_id, category_id, url, uploaded_at, description, attributes, storage_key, capture_id';
 
 export class PgPhotoRepository implements PhotoRepository {
   constructor(private readonly db: Queryable) {}
 
   async create(photo: NewPhoto): Promise<Photo> {
     const { rows } = await this.db.query<PhotoRow>(
-      `INSERT INTO photos (photo_id, category_id, url, uploaded_at)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO photos (photo_id, category_id, url, uploaded_at, storage_key, capture_id, crop_box)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING ${COLUMNS}`,
-      [photo.id, photo.categoryId, photo.url, photo.uploadedAt],
+      [
+        photo.id,
+        photo.categoryId,
+        photo.url,
+        photo.uploadedAt,
+        photo.storageKey,
+        photo.captureId ?? null,
+        photo.cropBox ? JSON.stringify(photo.cropBox) : null,
+      ],
     );
     return toPhoto(rows[0]!);
   }
@@ -43,6 +53,16 @@ export class PgPhotoRepository implements PhotoRepository {
     return rows.map(toPhoto);
   }
 
+  async findById(id: string): Promise<Photo | null> {
+    const { rows } = await this.db.query<PhotoRow>(`SELECT ${COLUMNS} FROM photos WHERE photo_id = $1`, [id]);
+    return rows[0] ? toPhoto(rows[0]) : null;
+  }
+
+  async delete(id: string): Promise<boolean> {
+    const { rowCount } = await this.db.query('DELETE FROM photos WHERE photo_id = $1', [id]);
+    return (rowCount ?? 0) > 0;
+  }
+
   async saveAttributes(
     id: string,
     tagging: { description: string; attributes: ClothingAttributes; taggedAt: Date },
@@ -62,5 +82,7 @@ function toPhoto(row: PhotoRow): Photo {
     uploadedAt: row.uploaded_at,
     description: row.description,
     attributes: row.attributes,
+    storageKey: row.storage_key,
+    captureId: row.capture_id,
   };
 }

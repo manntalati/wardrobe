@@ -4,11 +4,13 @@ import type { Category, Photo } from '../domain.js';
 import {
   BadRequestError,
   CategoryNotFoundError,
+  NotFoundError,
   ServiceUnavailableError,
   UnprocessableError,
 } from '../errors.js';
 import { newPhotoId } from '../lib/ids.js';
-import { SUPPORTED_IMAGE_FORMATS, detectImageType, isHeic } from '../lib/image-type.js';
+import { ITEM_IMAGE_TYPE, normalizeItemImage } from '../lib/item-image.js';
+import { validateImageUpload } from '../lib/upload-validation.js';
 import type { CategoryRepository, PhotoRepository } from '../repositories/types.js';
 import type { FileStorage } from '../storage/types.js';
 
@@ -16,7 +18,7 @@ import type { FileStorage } from '../storage/types.js';
 export const AUTO_CATEGORY = 'auto';
 
 /** Which seeded category each kind of item belongs in when the category is picked automatically. */
-const CATEGORY_FOR_ROLE: Record<(typeof ROLES)[number], string> = {
+export const CATEGORY_FOR_ROLE: Record<(typeof ROLES)[number], string> = {
   top: 'tops',
   bottom: 'bottoms',
   one_piece: 'dresses',
@@ -68,33 +70,19 @@ export class PhotoService {
     if (!categoryId) {
       throw new BadRequestError('category_id_missing', 'category_id is required');
     }
-    if (!file || file.buffer.length === 0) {
-      throw new BadRequestError('file_missing', 'file is required');
-    }
-    const imageType = detectImageType(file.buffer);
-    if (!imageType) {
-      if (isHeic(file.buffer)) {
-        throw new BadRequestError(
-          'heic_not_supported',
-          'HEIC photos aren’t supported. Upload from the app (it converts them) or set the camera to “Most Compatible”.',
-        );
-      }
-      throw new BadRequestError('unsupported_file_type', `file must be a ${SUPPORTED_IMAGE_FORMATS} image`);
-    }
+    const upload = validateImageUpload(file);
 
     // Work out the category before touching storage so a bad request never leaves an orphaned file.
     const { category, attributes } =
       categoryId === AUTO_CATEGORY
-        ? await this.detectCategory(file.buffer)
+        ? await this.detectCategory(upload.buffer)
         : { category: await this.findCategory(categoryId), attributes: null };
 
+    // Every item image is stored in the same square format, whatever the source photo looked like.
+    const image = await normalizeItemImage(upload.buffer);
     const id = this.generateId();
-    const key = `photos/${id}.${imageType.extension}`;
-    const { url } = await this.deps.storage.put({
-      key,
-      body: file.buffer,
-      contentType: imageType.mime,
-    });
+    const key = `photos/${id}.${ITEM_IMAGE_TYPE.extension}`;
+    const { url } = await this.deps.storage.put({ key, body: image, contentType: ITEM_IMAGE_TYPE.mime });
 
     let photo: Photo;
     try {
@@ -103,6 +91,7 @@ export class PhotoService {
         categoryId: category.id,
         url,
         uploadedAt: this.now(),
+        storageKey: key,
       });
     } catch (err) {
       // The file is useless without its row; remove it rather than leak storage.
@@ -113,7 +102,7 @@ export class PhotoService {
     }
 
     if (!attributes) {
-      this.deps.onPhotoCreated?.(photo, file.buffer);
+      this.deps.onPhotoCreated?.(photo, image);
       return photo;
     }
     try {
@@ -127,6 +116,19 @@ export class PhotoService {
       // The photo is saved; it will be tagged again the next time it's needed.
       this.deps.logger.warn({ err, photoId: photo.id }, 'failed to save attributes for auto-categorised photo');
       return photo;
+    }
+  }
+
+  /** Removes an item from the closet and deletes its image. */
+  async delete(id: string): Promise<void> {
+    const photo = await this.deps.photos.findById(id);
+    if (!photo || !(await this.deps.photos.delete(id))) {
+      throw new NotFoundError('photo_not_found', `Photo "${id}" not found`);
+    }
+    if (photo.storageKey) {
+      await this.deps.storage.delete(photo.storageKey).catch((err: unknown) => {
+        this.deps.logger.warn({ err, key: photo.storageKey }, 'failed to delete image of removed photo');
+      });
     }
   }
 
