@@ -4,9 +4,11 @@ import { ClaudeAiClient } from './ai/claude-client.js';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createPool } from './db/pool.js';
+import { PgCaptureRepository } from './repositories/postgres/capture.repository.js';
 import { PgCategoryRepository } from './repositories/postgres/category.repository.js';
 import { PgPhotoRepository } from './repositories/postgres/photo.repository.js';
 import { PgTrendReportRepository } from './repositories/postgres/trend-report.repository.js';
+import { CaptureService } from './services/capture.service.js';
 import { CategoryService } from './services/category.service.js';
 import { OutfitService } from './services/outfit.service.js';
 import { PhotoService } from './services/photo.service.js';
@@ -41,6 +43,15 @@ const app = createApp({
     storage,
     logger,
     onPhotoCreated: (photo, image) => void tagging.tagInBackground(photo, image),
+    describeImage: ai ? (image) => tagging.describe(image) : null,
+  }),
+  captureService: new CaptureService({
+    captures: new PgCaptureRepository(pool),
+    photos,
+    categories,
+    storage,
+    ai,
+    logger,
   }),
   outfitService: new OutfitService({ photos, tagging, trends, weather, ai }),
   shoppingService: new ShoppingService({ photos, categories, tagging, trends, weather, ai }),

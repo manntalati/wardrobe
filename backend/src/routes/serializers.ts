@@ -1,4 +1,6 @@
-import type { CategorySummary, Photo, StoredTrendReport } from '../domain.js';
+import type { Capture, CategorySummary, Photo, StoredTrendReport } from '../domain.js';
+import type { CaptureResult } from '../services/capture.service.js';
+import type { LayerPlan } from '../stylist/layering.js';
 import type { OutfitSuggestions } from '../services/outfit.service.js';
 import type { ShoppingSuggestions } from '../services/shopping.service.js';
 import { celsiusToFahrenheit, type Place, type WeatherReport } from '../weather/open-meteo.js';
@@ -23,12 +25,45 @@ export function serializePhoto(photo: Photo) {
     category_id: photo.categoryId,
     url: photo.url,
     uploaded_at: photo.uploadedAt.toISOString(),
+    description: photo.description,
   };
 }
 
 /** A closet item as shown inside an outfit or shopping suggestion. */
 function serializeItem(photo: Photo) {
-  return { id: photo.id, category_id: photo.categoryId, url: photo.url, description: photo.description };
+  return {
+    id: photo.id,
+    category_id: photo.categoryId,
+    url: photo.url,
+    description: photo.description,
+    layer: photo.attributes?.layer ?? null,
+  };
+}
+
+export function serializeCaptureResult(result: CaptureResult) {
+  return {
+    capture: serializeCapture(result.capture),
+    items: result.items.map(serializePhoto),
+    skipped: result.skipped,
+  };
+}
+
+function serializeCapture(capture: Capture) {
+  return { id: capture.id, url: capture.url, uploaded_at: capture.uploadedAt.toISOString() };
+}
+
+export function serializeLayerPlan(plan: LayerPlan) {
+  return {
+    layer_count: plan.layerCount,
+    layers: plan.layers,
+    carry_layer: plan.carryLayer,
+    wet: plan.wet,
+    coldest_c: Math.round(plan.coldestC),
+    coldest_f: celsiusToFahrenheit(plan.coldestC),
+    warmest_c: Math.round(plan.warmestC),
+    warmest_f: celsiusToFahrenheit(plan.warmestC),
+    accessories: plan.accessories,
+  };
 }
 
 const kphToMph = (kph: number) => Math.round(kph * 0.621371);
@@ -94,15 +129,27 @@ export function serializeTrends(stored: StoredTrendReport | null) {
 export function serializeOutfitSuggestions(result: OutfitSuggestions) {
   return {
     weather: serializeWeather(result.weather),
+    layer_plan: serializeLayerPlan(result.layerPlan),
     trends: serializeTrends(result.trends),
     outfits: result.outfits.map((outfit) => ({
       title: outfit.title,
-      items: outfit.items.map(serializeItem),
+      // Top layers, inner to outer.
+      layers: outfit.layers.map(({ slot, item }) => ({ slot, item: serializeItem(item) })),
+      one_piece: outfit.onePiece ? serializeItem(outfit.onePiece) : null,
+      bottom: outfit.bottom ? serializeItem(outfit.bottom) : null,
+      footwear: outfit.footwear ? serializeItem(outfit.footwear) : null,
+      accessories: outfit.accessories.map(serializeItem),
+      warmth: outfit.warmth,
+      warnings: outfit.warnings,
       why_it_works: outfit.whyItWorks,
       trend_connection: outfit.trendConnection,
       styling_tip: outfit.stylingTip,
     })),
     missing_pieces: result.missingPieces,
+    trend_matches: result.trendMatches.map((match) => ({
+      trend: match.trend,
+      items: match.items.map(serializeItem),
+    })),
     skipped_items: result.skippedItems,
   };
 }

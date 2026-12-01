@@ -1,6 +1,6 @@
 import type { Logger } from 'pino';
 import type { AiClient } from '../ai/types.js';
-import type { Photo } from '../domain.js';
+import type { ClothingAttributes, Photo } from '../domain.js';
 import { mapWithConcurrency } from '../lib/concurrency.js';
 import { prepareImageForAi } from '../lib/images.js';
 import type { PhotoRepository } from '../repositories/types.js';
@@ -32,6 +32,13 @@ export class TaggingService {
     return this.deps.ai !== null;
   }
 
+  /** Asks Claude what a photo shows, without saving anything. */
+  async describe(image: Buffer): Promise<ClothingAttributes> {
+    const ai = this.deps.ai;
+    if (!ai) throw new Error('AI tagging is not configured');
+    return ai.describeClothing({ data: await prepareImageForAi(image), mediaType: 'image/jpeg' });
+  }
+
   /** Tags a photo, reusing a tagging run already in progress for it. */
   tag(photo: Photo, image?: Buffer): Promise<Photo> {
     const running = this.inFlight.get(photo.id);
@@ -55,7 +62,7 @@ export class TaggingService {
     if (!this.enabled) return { tagged: photos.filter((p) => p.attributes), failed: 0 };
     let failed = 0;
     const results = await mapWithConcurrency(photos, BACKFILL_CONCURRENCY, async (photo) => {
-      if (photo.attributes) return photo;
+      if (!needsTagging(photo)) return photo;
       try {
         return await this.tag(photo);
       } catch (err) {
@@ -68,13 +75,7 @@ export class TaggingService {
   }
 
   private async run(photo: Photo, image?: Buffer): Promise<Photo> {
-    const ai = this.deps.ai;
-    if (!ai) throw new Error('AI tagging is not configured');
-    const original = image ?? (await this.fetchImage(photo.url));
-    const attributes = await ai.describeClothing({
-      data: await prepareImageForAi(original),
-      mediaType: 'image/jpeg',
-    });
+    const attributes = await this.describe(image ?? (await this.fetchImage(photo.url)));
     await this.deps.photos.saveAttributes(photo.id, {
       description: attributes.description,
       attributes,
@@ -88,4 +89,9 @@ async function fetchImageOverHttp(url: string): Promise<Buffer> {
   const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`Fetching ${url} failed with ${res.status}`);
   return Buffer.from(await res.arrayBuffer());
+}
+
+/** Untagged, or tagged before layering attributes existed. */
+export function needsTagging(photo: Photo): boolean {
+  return !photo.attributes || photo.attributes.layer === undefined;
 }

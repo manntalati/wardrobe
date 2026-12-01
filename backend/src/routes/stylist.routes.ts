@@ -18,6 +18,8 @@ const OutfitRequest = z.object({
   longitude: z.number().min(-180).max(180),
   occasion: z.enum(Object.keys(OCCASIONS) as [Occasion, ...Occasion[]]).default('everyday'),
   notes: optionalText(300),
+  /** A trend name to build at least one outfit around. */
+  trend: optionalText(120),
 });
 
 const ShoppingRequest = z

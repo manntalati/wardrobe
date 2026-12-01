@@ -6,10 +6,12 @@ import type { Logger } from 'pino';
 import { pinoHttp } from 'pino-http';
 import { TooManyRequestsError } from './errors.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
+import { capturesRouter } from './routes/captures.routes.js';
 import { categoriesRouter } from './routes/categories.routes.js';
 import { photosRouter } from './routes/photos.routes.js';
 import { stylistRouter } from './routes/stylist.routes.js';
 import { weatherRouter } from './routes/weather.routes.js';
+import type { CaptureService } from './services/capture.service.js';
 import type { CategoryService } from './services/category.service.js';
 import type { OutfitService } from './services/outfit.service.js';
 import type { PhotoService } from './services/photo.service.js';
@@ -20,13 +22,14 @@ import type { WeatherProvider } from './weather/types.js';
 export interface AppDeps {
   categoryService: CategoryService;
   photoService: PhotoService;
+  captureService: CaptureService;
   outfitService: OutfitService;
   shoppingService: ShoppingService;
   weather: WeatherProvider;
   logger: Logger;
   corsOrigins: string[] | '*';
   maxUploadBytes: number;
-  /** Outfit and shopping requests allowed per client IP per hour. */
+  /** Capture, outfit and shopping requests allowed per client IP per hour (each is a paid Claude call). */
   aiRequestsPerHour: number;
   /** Resolves if the app's dependencies (the database) are reachable. */
   healthCheck: () => Promise<void>;
@@ -67,8 +70,14 @@ export function createApp(deps: AppDeps): Express {
       next(new TooManyRequestsError('Too many suggestion requests. Try again later.')),
   });
 
+  // What the frontend needs to know about this server's setup.
+  app.get('/api/config', (_req, res) => {
+    res.json({ ai_enabled: deps.photoService.canAutoCategorize, max_upload_bytes: deps.maxUploadBytes });
+  });
+
   app.use('/api/categories', categoriesRouter(deps));
   app.use('/api/photos', photosRouter(deps));
+  app.use('/api/captures', capturesRouter({ ...deps, aiRateLimit }));
   app.use('/api', weatherRouter(deps));
   app.use('/api', stylistRouter({ ...deps, aiRateLimit }));
 

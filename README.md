@@ -2,8 +2,10 @@
 
 Photograph your clothes, and Wardrobe works as a stylist for the closet you already have:
 
-- **Closet:** browse photos by category. Claude looks at each upload and records what it is (type, colours, material, warmth, formality, seasons, style).
-- **Outfits:** pick a location and an occasion. Wardrobe checks today's weather and asks Claude for outfits made only from your own items, informed by this season's fashion trends.
+- **Phone app:** install it on your home screen. Take photos, or add a whole batch from your camera roll (including photos from Meta glasses).
+- **Every item in its own picture:** Claude finds each item in a photo (laid on a bed, hanging up, worn in a mirror) and Wardrobe cuts each one out into the same format: a 1024×1024 square with the item centred on a matching background. The original photo is kept.
+- **Closet:** browse items by category. Each item records what it is: type, colours, material, warmth, formality, seasons, style, and how it layers (base, mid or outer layer, bulk, hood).
+- **Outfits:** pick a location and an occasion. A layering engine works out how many layers the day calls for, and Claude builds outfits from your own items (for example a tee under a hoodie under a jacket), drawing on this season's trends. Each outfit is checked for slot rules, bulk, rain and warmth. You can also ask for outfits built around a particular trend.
 - **Shop:** suggestions for pieces that would add the most to your closet (gaps, pieces that unlock more outfits, trends that suit your style), with links to real products.
 
 | Part     | Stack                                                                | Hosted on |
@@ -21,7 +23,10 @@ wardrobe/
   frontend/                 React app
     src/api/client.ts       API client (reads VITE_API_BASE_URL)
     src/App.tsx             Shell: section nav, categories, URL state (?view=outfits, ?category=tops)
-    src/views/              Closet, Outfits and Shop screens
+    src/views/              Closet, Outfits, Add photos and Shop screens
+    src/pwa.ts              Service worker registration and share-sheet hand-off
+    public/manifest.webmanifest, public/sw.js
+                            Install metadata, share target, offline app shell
     src/components/         Gallery, upload, weather, location picker, trends
   backend/                  Express API
     migrations/             SQL migrations, applied in filename order
@@ -37,12 +42,33 @@ wardrobe/
   docker-compose.yml        Local Postgres
 ```
 
+## Using it on your phone
+
+Wardrobe is an installable web app (PWA): it opens full screen from your home screen with a bottom tab bar, and loads instantly because the app is cached on the phone. There's no app store step. Open your Vercel URL on the phone, then:
+
+- **iPhone:** in Safari, tap Share, then **Add to Home Screen**.
+- **Android:** in Chrome, tap the menu, then **Install app** (or **Add to Home screen**).
+
+**Adding clothes.** Tap the **+** tab. **Take photo** opens the camera, and **Choose photos** lets you pick many at once from the camera roll. With an Anthropic key set, the category defaults to **Detect automatically**: every item in each photo (say, a hoodie, jeans and sneakers laid on the bed) is cut out into its own picture and filed under Tops, Bottoms, Shoes and so on, and anything that isn't clothing is skipped. Photos are shrunk on the phone to at most 2048 px before upload. Up to two upload at a time, and each shows its own status with a Retry button if it fails.
+
+**Photos from Meta glasses.** The Meta AI app imports photos from Ray-Ban Meta and Oakley Meta glasses into your phone's photo library. Then:
+
+- **iPhone:** open Wardrobe, tap **+**, then **Choose photos**, and select the new glasses photos.
+- **Android:** you can also select the photos in Google Photos or the Meta AI app, tap **Share**, and choose **Wardrobe**. The installed app receives them directly and opens the upload screen. iOS doesn't let web apps appear in the share sheet, so on an iPhone use **Choose photos**.
+
+Shooting straight from the glasses into Wardrobe ("hey Meta, add this to my closet") would need a native iOS or Android app built with Meta's Wearables Device Access Toolkit. That toolkit is still a developer preview, and apps built with it can't yet be published to everyone.
+
 ## How the stylist works
 
-1. **Tagging.** After an upload is saved, the API sends a downscaled copy of the photo to Claude in the background and stores the result in `photos.description` and `photos.attributes`. The upload response doesn't wait for this. Photos that were never tagged (uploaded while no key was set, or where tagging failed) are tagged the next time you ask for outfits or shopping ideas.
-2. **Trends.** Claude researches current everyday-fashion trends for the season and hemisphere with web search. The report is cached in `trend_reports` for 7 days per season, so most requests reuse it. If research fails, outfits are still suggested, just without trends.
-3. **Outfits.** Claude receives today's forecast (now, high/low, chance of rain or snow, wind), the tagged closet, the trend report and the occasion. It must pick items by ID from your closet. IDs it returns that don't exist in the closet are dropped. It also lists what the closet is missing for the day.
-4. **Shopping.** Claude searches the web for real products that fill gaps or bring in trends that suit your style. The API keeps only links that appeared in Claude's search results, so a made-up URL never reaches the page. Each suggestion also gets a store-search link as a fallback.
+1. **Cutting items out.** `POST /api/captures` sends a downscaled copy of the photo to Claude, which returns a box and a description for each wearable item. The server crops each box (with a 6% margin) from the full-resolution original, after applying the camera's rotation, and places it centred on a 1024×1024 canvas. The canvas is filled with the average colour around the crop's edges and saved as WebP. Single-item uploads (`POST /api/photos`) are normalised the same way, so every closet image has the same shape and size. The code is in `backend/src/lib/item-image.ts`.
+2. **Tagging.** After an upload is saved, the API sends a downscaled copy of the photo to Claude in the background and stores the result in `photos.description` and `photos.attributes`. The upload response doesn't wait for this. Photos that were never tagged (uploaded while no key was set, or where tagging failed) are tagged the next time you ask for outfits or shopping ideas.
+3. **Trends.** Claude researches current everyday-fashion trends for the season and hemisphere with web search. The report is cached in `trend_reports` for 7 days per season, so most requests reuse it. If research fails, outfits are still suggested, just without trends.
+4. **Layering.** `backend/src/stylist/layering.ts` is plain code, not AI, and does three things:
+   - **Plans the day's layers.** Using the coldest feels-like temperature of the day, it decides how many layers to wear on top: 1 from 22°C, 2 from 9°C, and 3 below that. A wet day always gets an outer layer. Freezing days add a beanie, scarf and gloves.
+   - **Checks each outfit Claude proposes.** It enforces the slots each item can fill. A base top can be worn as a mid layer (an open shirt over a tee), and a mid layer can be the outer layer on a mild day. There's one item per slot, and a dress replaces the bottom.
+   - **Scores warmth and flags problems.** It scores warmth against the plan and warns about things like a bulky piece under a thin one, rain without a water-resistant outer layer, or a missing bottom or shoes.
+5. **Outfits.** Claude receives today's forecast, the layer plan, the tagged closet (including layer, bulk and hood), the trend report and the occasion. It returns each item with a slot. The layering engine then repairs and checks the outfit, and unknown IDs are dropped. Claude also lists what the closet is missing and which of your items already fit each trend. Pass `trend` to have at least one outfit built around a chosen trend.
+6. **Shopping.** Claude searches the web for real products that fill gaps or bring in trends that suit your style. The API keeps only links that appeared in Claude's search results, so a made-up URL never reaches the page. Each suggestion also gets a store-search link as a fallback.
 
 Requests use Claude's server-side refusal fallback, structured outputs (tagging and outfits), and a validated "submit" tool after web research (trends and shopping).
 
@@ -52,7 +78,9 @@ All errors use one shape: `{ "error": { "code": "category_not_found", "message":
 
 ### Upload a photo
 
-`POST /api/photos`, `multipart/form-data` with fields `category_id` and `file`.
+`POST /api/photos`, `multipart/form-data` with fields `category_id` and `file`. The photo is stored as a normalised 1024×1024 WebP item image, so `url` ends in `.webp`.
+
+Set `category_id` to `auto` to let Claude pick the category (needs `ANTHROPIC_API_KEY`). The photo is described first, then filed by the kind of item: top → `tops`, bottom → `bottoms`, one-piece → `dresses`, outerwear → `outerwear`, footwear → `shoes`, accessory → `accessories`. The response then includes the `description` straight away.
 
 ```bash
 curl -F category_id=tops -F file=@shirt.jpg http://localhost:4000/api/photos
@@ -75,10 +103,36 @@ curl -F category_id=tops -F file=@shirt.jpg http://localhost:4000/api/photos
 | 400    | `category_id_missing`   | No `category_id`                                                |
 | 400    | `unsupported_file_type` | Not a JPEG, PNG, GIF, WebP or AVIF image                        |
 | 400    | `unexpected_file_field` | File sent under a field other than `file`, or more than one file |
+| 400    | `heic_not_supported`    | An iPhone HEIC file (the app converts these before uploading)    |
+| 422    | `not_clothing`          | `auto` only: the photo doesn't show clothing, shoes or an accessory |
+| 422    | `category_undetected`   | `auto` only: no category matches the kind of item                |
+| 503    | `ai_not_configured`     | `auto` only: `ANTHROPIC_API_KEY` isn't set                       |
 | 404    | `category_not_found`    | `category_id` doesn't exist                                     |
 | 413    | `file_too_large`        | Larger than `MAX_UPLOAD_BYTES` (10 MB by default)               |
 
 The image type comes from the file's bytes, not the client's `Content-Type` or filename, and the stored object gets that type. Inputs are validated and the category checked before anything is written to storage. If the database insert fails afterwards, the stored file is deleted.
+
+### Add a photo of several items (capture)
+
+`POST /api/captures`, `multipart/form-data` with field `file`. Needs `ANTHROPIC_API_KEY`. This is what the app's **Detect automatically** mode uses.
+
+`201 Created`
+
+```json
+{
+  "capture": { "id": "capture_…", "url": "https://…/captures/capture_….jpg", "uploaded_at": "…" },
+  "items": [
+    { "id": "photo_…", "category_id": "tops", "url": "https://…/photos/photo_….webp", "uploaded_at": "…", "description": "Oatmeal fleece hoodie" }
+  ],
+  "skipped": 0
+}
+```
+
+`skipped` counts things Claude saw but that weren't added: not wearable, no matching category, or failed to save. Errors: `400` for a missing or unsupported file, `422 no_items_found`, `502` if Claude fails, `503 ai_not_configured`.
+
+### Remove an item
+
+`DELETE /api/photos/:id` returns `204` and deletes the stored image too. Returns `404 photo_not_found` if there's no such item.
 
 ### Get photos for a category
 
@@ -111,30 +165,44 @@ The image type comes from the file's bytes, not the client's `Content-Type` or f
 `POST /api/outfits/suggestions` with JSON:
 
 ```json
-{ "latitude": 41.85, "longitude": -87.65, "occasion": "work", "notes": "walking a lot" }
+{ "latitude": 41.85, "longitude": -87.65, "occasion": "work", "notes": "walking a lot", "trend": "Off-duty layering" }
 ```
 
-`occasion` is one of `everyday` (default), `work`, `date_night`, `workout`, `formal_event`, `outdoors` or `travel`. `notes` is optional, up to 300 characters.
+`occasion` is one of `everyday` (default), `work`, `date_night`, `workout`, `formal_event`, `outdoors` or `travel`. `notes` (up to 300 characters) and `trend` (a trend name to build at least one outfit around) are optional.
 
 `200 OK`
 
 ```json
 {
   "weather": { "current": { "temperature_f": 38, "conditions": "Overcast", "...": "..." }, "today": { "high_f": 39, "low_f": 31, "precipitation_chance_pct": 0 } },
+  "layer_plan": { "layer_count": 3, "layers": ["base", "mid", "outer"], "carry_layer": false, "wet": true, "coldest_f": 31, "warmest_f": 39, "accessories": ["beanie", "scarf", "gloves"], "...": "..." },
   "trends": { "season": "Fall 2026", "summary": "…", "researched_at": "…", "trends": [{ "name": "…", "description": "…", "how_to_wear": "…", "key_pieces": [], "source_urls": [] }] },
   "outfits": [
     {
-      "title": "Cozy earth tones",
-      "items": [{ "id": "photo_…", "category_id": "tops", "url": "https://…", "description": "Oatmeal knit sweater" }],
+      "title": "Weekend layers",
+      "layers": [
+        { "slot": "base", "item": { "id": "photo_…", "category_id": "tops", "url": "https://…", "description": "White cotton tee", "layer": "base" } },
+        { "slot": "mid", "item": { "description": "Oatmeal fleece hoodie", "...": "..." } },
+        { "slot": "outer", "item": { "description": "Mid-wash denim jacket", "...": "..." } }
+      ],
+      "one_piece": null,
+      "bottom": { "description": "Dark straight-leg jeans", "...": "..." },
+      "footwear": { "description": "White leather sneakers", "...": "..." },
+      "accessories": [{ "description": "Rust knit beanie", "...": "..." }],
+      "warmth": { "score": 6, "target": 7, "fit": "right" },
+      "warnings": ["Rain or snow is likely and the Mid-wash denim jacket isn’t water-resistant."],
       "why_it_works": "…",
       "trend_connection": "…",
       "styling_tip": "…"
     }
   ],
-  "missing_pieces": ["A warm, wind-resistant coat"],
+  "missing_pieces": ["A water-resistant coat for wet days"],
+  "trend_matches": [{ "trend": "Off-duty layering", "items": [{ "description": "Oatmeal fleece hoodie", "...": "..." }] }],
   "skipped_items": 0
 }
 ```
+
+`layers` lists the top layers from inner to outer. `warmth.fit` is `too_cool`, `right` or `too_warm`.
 
 ### Suggest pieces to buy
 
@@ -161,6 +229,7 @@ Outfit requests usually take 10–30 seconds, and longer the first time each sea
 
 ### Also available
 
+- `GET /api/config` returns `{ "ai_enabled": true, "max_upload_bytes": 10485760 }`, so the app knows whether to offer automatic categories and suggestions.
 - `GET /api/categories/:id/photos` also returns each photo's `description` (`null` until it has been tagged).
 - `GET /api/categories` returns `{ "categories": [{ "id": "tops", "name": "Tops", "photo_count": 6 }] }`. The sidebar uses it.
 - `GET /healthz` returns `200 {"status":"ok"}` when the database is reachable, and `503` when it isn't. Render uses it as the health check.
@@ -193,7 +262,21 @@ CREATE TABLE trend_reports (
   source_urls     jsonb       NOT NULL,
   created_at      timestamptz NOT NULL DEFAULT now()
 );
+
+-- Added by 004: the original photos items are cut out of, and where each item came from.
+CREATE TABLE captures (
+  capture_id  text        PRIMARY KEY,
+  url         text        NOT NULL,
+  storage_key text        NOT NULL,
+  uploaded_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE photos
+  ADD COLUMN storage_key text,                                                   -- for deleting the image
+  ADD COLUMN capture_id  text REFERENCES captures (capture_id) ON DELETE SET NULL,
+  ADD COLUMN crop_box    jsonb;                                                  -- fractions of the capture's width/height
 ```
+
+Items tagged before layering existed have no `layer` in their attributes, so they're tagged again the next time outfits are requested.
 
 Each photo belongs to exactly one category. The public storage URL lives in `url`, so the frontend loads images straight from storage and the API never proxies image bytes. Timestamps are `timestamptz` so they always come back as UTC.
 
@@ -311,7 +394,7 @@ The Blueprint uses the free plans. Render's free Postgres expires after 30 days,
 
 1. Choose Add New → Project and import this repo. Set **Root Directory** to `frontend`. The framework preset is Vite.
 2. Under Environment Variables, add `VITE_API_BASE_URL` with your Render URL, for example `https://wardrobe-api.onrender.com`.
-3. `frontend/vercel.json` turns off Vercel's own Git deploys, so only GitHub Actions deploys, and only after tests pass.
+3. `frontend/vercel.json` turns off Vercel's own Git deploys, so only GitHub Actions deploys, and only after tests pass. It also stops `sw.js` from being cached, so app updates reach installed phones.
 4. Create a token at https://vercel.com/account/tokens. The project ID is in Project Settings → General. The org ID is your Team ID (Team Settings), or your user ID (Account Settings) on a personal account.
 
 **4. GitHub secrets**
@@ -329,7 +412,7 @@ In the repo's Settings → Secrets and variables → Actions, add these as repos
 
 Each AI feature spends Anthropic API credits. These are rough estimates at Claude Opus 5.5 prices; check the Console's usage page for real numbers.
 
-- **Tagging:** about 2 cents per photo.
+- **Tagging or cutting items out of a photo:** about 2 cents per photo. A photo with several items is one call, not one per item.
 - **Outfit suggestions:** typically under 10 cents each, more for very large closets.
 - **Trend research:** a few tens of cents, about once per week per season.
 - **Shopping:** a few tens of cents per search, mostly web-search fees and reading results.
@@ -342,6 +425,8 @@ Each AI feature spends Anthropic API credits. These are rough estimates at Claud
 - **One shared closet.** There are no user accounts, so everyone sees the same closet.
 - **Open-Meteo's free API is for non-commercial use** and has a daily quota per IP. Render's outbound IPs are shared between customers, so the quota can run out. A paid key (`OPEN_METEO_API_KEY`) avoids that.
 - **AI output can be wrong.** Tags are best guesses from a photo, outfits only cover items Claude recognised as clothing, and prices and stock in shopping links can change after the search.
+- **Crops are rectangles, not cutouts.** Each item keeps a little of its surroundings, and on a crowded bed a neighbouring item can show at the edge. Cutting the item out of its background entirely would need a segmentation model or a background-removal API, which is the natural next step for cleaner layered flat lays.
+- **Box accuracy depends on Claude.** If a box is too small or invalid, the whole photo is used for that item. There's no manual re-crop in the app yet, but the original photo and each crop box are stored, so items can be re-cut later.
 - The `local` storage driver is for development only. On Render the disk is wiped on every deploy, so production uses `s3`.
 - Outfits aren't saved, and there's no "worn today" history yet, so suggestions don't avoid repeats.
 - There is no delete or edit endpoint yet. The `photos` table stores only the URL, so a delete endpoint would derive the object key from it (`photos/<photo_id>.<ext>`).

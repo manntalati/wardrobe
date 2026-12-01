@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from './App';
@@ -25,6 +25,9 @@ function fakeClient(overrides: Partial<ApiClient> = {}): ApiClient {
       url: 'https://cdn.example.com/photos/photo_3.png',
       uploaded_at: '2026-11-30T20:00:00Z',
     })),
+    getConfig: vi.fn(async () => ({ ai_enabled: false, max_upload_bytes: 10485760 })),
+    addCapture: vi.fn(),
+    deletePhoto: vi.fn(async () => {}),
     getWeather: vi.fn(),
     searchPlaces: vi.fn(),
     suggestOutfits: vi.fn(),
@@ -72,71 +75,34 @@ describe('App', () => {
     expect(client.getCategoryPhotos).toHaveBeenLastCalledWith('tops', expect.any(AbortSignal));
   });
 
-  it('uploads a photo into the chosen category and shows it', async () => {
+  it('removes an item from the closet', async () => {
     const user = userEvent.setup();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     const client = fakeClient();
     window.history.replaceState(null, '', '/?category=tops');
     render(<App client={client} />);
-    await screen.findByRole('list', { name: 'Tops photos' });
 
-    await user.click(screen.getByRole('button', { name: 'Add photo' }));
-    const form = screen.getByRole('form', { name: 'Upload a photo' });
-    const file = new File(['png'], 'tee.png', { type: 'image/png' });
-    await user.upload(within(form).getByLabelText(/Choose a photo/), file);
-    expect(within(form).getByLabelText('Category')).toHaveValue('tops');
-    await user.click(within(form).getByRole('button', { name: 'Upload' }));
+    const gallery = await screen.findByRole('list', { name: 'Tops photos' });
+    await user.click(within(gallery).getAllByRole('button', { name: /^Remove/ })[0]!);
 
-    expect(client.uploadPhoto).toHaveBeenCalledWith('tops', file);
-    expect(await screen.findByRole('status')).toHaveTextContent('Photo added to Tops.');
-    expect(screen.queryByRole('form', { name: 'Upload a photo' })).not.toBeInTheDocument();
-    const images = within(screen.getByRole('list', { name: 'Tops photos' })).getAllByRole('img');
-    expect(images[0]).toHaveAttribute('src', 'https://cdn.example.com/photos/photo_3.png');
-    expect(screen.getByText('3 items')).toBeInTheDocument();
+    expect(client.deletePhoto).toHaveBeenCalledWith('photo_2');
+    expect(within(gallery).getAllByRole('img')).toHaveLength(1);
+    expect(screen.getByText('1 item')).toBeInTheDocument();
+    expect(within(nav()).getByRole('button', { name: /Tops/ })).toHaveTextContent('1');
   });
 
-  it('switches to the upload’s category when it differs from the open one', async () => {
+  it('keeps the item when removal is cancelled', async () => {
     const user = userEvent.setup();
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
     const client = fakeClient();
+    window.history.replaceState(null, '', '/?category=tops');
     render(<App client={client} />);
-    await screen.findByText('No shoes yet.');
 
-    await user.click(screen.getByRole('button', { name: 'Add photo' }));
-    await user.upload(screen.getByLabelText(/Choose a photo/), new File(['png'], 'tee.png', { type: 'image/png' }));
-    await user.selectOptions(screen.getByLabelText('Category'), 'tops');
-    await user.click(screen.getByRole('button', { name: 'Upload' }));
+    const gallery = await screen.findByRole('list', { name: 'Tops photos' });
+    await user.click(within(gallery).getAllByRole('button', { name: /^Remove/ })[0]!);
 
-    expect(await screen.findByRole('heading', { name: 'Tops' })).toBeInTheDocument();
-    expect(client.uploadPhoto).toHaveBeenCalledWith('tops', expect.any(File));
-    await waitFor(() => expect(client.getCategoryPhotos).toHaveBeenLastCalledWith('tops', expect.any(AbortSignal)));
-  });
-
-  it('shows the server’s message when an upload fails', async () => {
-    const user = userEvent.setup();
-    const client = fakeClient({
-      uploadPhoto: vi.fn().mockRejectedValue(new ApiError(413, 'file_too_large', 'file must be at most 10 MB')),
-    });
-    render(<App client={client} />);
-    await screen.findByText('No shoes yet.');
-
-    await user.click(screen.getByRole('button', { name: 'Add photo' }));
-    await user.upload(screen.getByLabelText(/Choose a photo/), new File(['png'], 'big.png', { type: 'image/png' }));
-    await user.click(screen.getByRole('button', { name: 'Upload' }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('file must be at most 10 MB');
-    expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
-  });
-
-  it('asks for a file before uploading', async () => {
-    const user = userEvent.setup();
-    const client = fakeClient();
-    render(<App client={client} />);
-    await screen.findByText('No shoes yet.');
-
-    await user.click(screen.getByRole('button', { name: 'Add photo' }));
-    await user.click(screen.getByRole('button', { name: 'Upload' }));
-
-    expect(screen.getByRole('alert')).toHaveTextContent('Choose a photo to upload.');
-    expect(client.uploadPhoto).not.toHaveBeenCalled();
+    expect(client.deletePhoto).not.toHaveBeenCalled();
+    expect(within(gallery).getAllByRole('img')).toHaveLength(2);
   });
 
   it('lets the user retry when categories fail to load', async () => {

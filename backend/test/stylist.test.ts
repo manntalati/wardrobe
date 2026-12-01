@@ -55,15 +55,37 @@ describe('POST /api/outfits/suggestions', () => {
     expect(res.body.outfits).toEqual([
       {
         title: 'Easy layers',
-        items: [
-          expect.objectContaining({ id: 'photo_124', category_id: 'bottoms', description: 'White cotton tee' }),
-          expect.objectContaining({ id: 'photo_123', category_id: 'tops' }),
+        layers: [
+          {
+            slot: 'base',
+            item: expect.objectContaining({ id: 'photo_124', category_id: 'bottoms', description: 'White cotton tee', layer: 'base' }),
+          },
+          { slot: 'mid', item: expect.objectContaining({ id: 'photo_123', category_id: 'tops' }) },
         ],
+        one_piece: null,
+        bottom: null,
+        footwear: null,
+        accessories: [],
+        warmth: { score: 2, target: 7, fit: 'too_cool' },
+        warnings: ['No bottom in this outfit.', 'Probably not warm enough for the coldest part of the day.'],
         why_it_works: 'Light layers for a mild day.',
         trend_connection: '',
         styling_tip: 'Half-tuck the tee.',
       },
     ]);
+    // Chicago: feels like -1°C at the coldest, dry.
+    expect(res.body.layer_plan).toEqual({
+      layer_count: 3,
+      layers: ['base', 'mid', 'outer'],
+      carry_layer: false,
+      wet: false,
+      coldest_c: -1,
+      coldest_f: 31,
+      warmest_c: 4,
+      warmest_f: 39,
+      accessories: ['beanie', 'scarf', 'gloves'],
+    });
+    expect(res.body.trend_matches).toEqual([]);
     expect(res.body.weather.current).toMatchObject({ temperature_c: 3, temperature_f: 38, conditions: 'Overcast' });
     expect(res.body.weather.today).toMatchObject({ high_f: 39, low_f: 31 });
     expect(res.body.trends).toMatchObject({ season: 'Winter 2026–27', summary: 'Soft tailoring and warm neutrals.' });
@@ -71,6 +93,8 @@ describe('POST /api/outfits/suggestions', () => {
     const [call] = ctx.ai!.outfitCalls;
     expect(call?.occasion).toBe('Work in an office');
     expect(call?.notes).toBe('Lots of walking');
+    expect(call?.layerPlan.layerCount).toBe(3);
+    expect(call?.focusTrend).toBeNull();
     expect(call?.items.map((item) => item.id).sort()).toEqual(['photo_123', 'photo_124']);
     expect(ctx.ai!.trendCalls).toEqual([
       { seasonLabel: 'Fall 2026', hemisphere: 'northern', today: '2026-11-30' },
@@ -114,21 +138,26 @@ describe('POST /api/outfits/suggestions', () => {
       outfits: [
         {
           title: 'Real',
-          item_ids: ['photo_123', 'photo_999', 'photo_123'],
+          pieces: [
+            { item_id: 'photo_123', slot: 'base' },
+            { item_id: 'photo_999', slot: 'bottom' },
+            { item_id: 'photo_123', slot: 'mid' },
+          ],
           why_it_works: '',
           trend_connection: '',
           styling_tip: '',
         },
-        { title: 'Imaginary', item_ids: ['photo_999'], why_it_works: '', trend_connection: '', styling_tip: '' },
+        { title: 'Imaginary', pieces: [{ item_id: 'photo_999', slot: 'base' }], why_it_works: '', trend_connection: '', styling_tip: '' },
       ],
       missing_pieces: ['A warm coat'],
+      trend_matches: [],
     });
     await seedCloset(ctx, ['tops', 'bottoms']);
 
     const res = await request(ctx.app).post('/api/outfits/suggestions').send(CHICAGO).expect(200);
 
     expect(res.body.outfits.map((o: { title: string }) => o.title)).toEqual(['Real']);
-    expect(res.body.outfits[0].items.map((i: { id: string }) => i.id)).toEqual(['photo_123']);
+    expect(res.body.outfits[0].layers.map((l: { item: { id: string } }) => l.item.id)).toEqual(['photo_123']);
     expect(res.body.missing_pieces).toEqual(['A warm coat']);
   });
 
@@ -312,5 +341,73 @@ describe('weather and places', () => {
         longitude: -87.65,
       },
     ]);
+  });
+});
+
+describe('automatic categories (category_id=auto)', () => {
+  const upload = (ctx: ReturnType<typeof buildTestApp>) =>
+    request(ctx.app)
+      .post('/api/photos')
+      .field('category_id', 'auto')
+      .attach('file', PNG_1X1, { filename: 'glasses.jpg', contentType: 'image/png' });
+
+  it('files the photo under the category Claude recognises, already tagged', async () => {
+    const ctx = buildTestApp();
+    ctx.ai!.describe = () => attributes({ role: 'footwear', item_type: 'sneakers', description: 'White leather sneakers' });
+
+    const res = await upload(ctx).expect(201);
+
+    expect(res.body).toMatchObject({ category_id: 'shoes', description: 'White leather sneakers' });
+    expect(ctx.photos.all[0]).toMatchObject({ categoryId: 'shoes', description: 'White leather sneakers' });
+    await ctx.settle();
+    expect(ctx.ai!.describeCalls).toBe(1); // no second, background tagging run
+  });
+
+  it('rejects photos that are not clothing without storing them', async () => {
+    const ctx = buildTestApp();
+    ctx.ai!.describe = () => attributes({ is_clothing: false });
+
+    const res = await upload(ctx).expect(422);
+
+    expect(res.body.error.code).toBe('not_clothing');
+    expect(ctx.storage.files.size).toBe(0);
+    expect(ctx.photos.all).toHaveLength(0);
+  });
+
+  it('asks for a category when the item has no matching one', async () => {
+    const ctx = buildTestApp(); // the test closet has no "outerwear" category
+    ctx.ai!.describe = () => attributes({ role: 'outerwear', item_type: 'parka' });
+
+    const res = await upload(ctx).expect(422);
+
+    expect(res.body.error).toEqual({
+      code: 'category_undetected',
+      message: 'Couldn’t match this parka to a category. Choose one instead.',
+    });
+    expect(ctx.storage.files.size).toBe(0);
+  });
+
+  it('needs AI to be configured', async () => {
+    const ctx = buildTestApp({ ai: null });
+
+    const res = await upload(ctx).expect(503);
+
+    expect(res.body.error.code).toBe('ai_not_configured');
+  });
+
+  it('reports Claude failures without storing anything', async () => {
+    const ctx = buildTestApp();
+    ctx.ai!.describe = () => new AiError('ai_failed', 'Claude API error 500');
+
+    await upload(ctx).expect(502);
+
+    expect(ctx.storage.files.size).toBe(0);
+  });
+});
+
+describe('GET /api/config', () => {
+  it('tells the app whether AI features are on', async () => {
+    await request(buildTestApp().app).get('/api/config').expect(200, { ai_enabled: true, max_upload_bytes: 1048576 });
+    await request(buildTestApp({ ai: null }).app).get('/api/config').expect(200, { ai_enabled: false, max_upload_bytes: 1048576 });
   });
 });

@@ -88,14 +88,49 @@ describe('Outfits', () => {
     );
     await screen.findByRole('list', { name: 'Suggested outfits' });
     const card = screen.getByRole('heading', { name: 'Rainy-day earth tones' }).closest('li')!;
-    expect(within(card).getByRole('heading', { name: 'Rainy-day earth tones' })).toBeInTheDocument();
-    expect(within(card).getByRole('img', { name: 'Rust tee' })).toHaveAttribute('src', 'https://cdn.example.com/tee.jpg');
+    expect(within(card).getByRole('img', { name: 'Base layer: Rust tee' })).toHaveAttribute('src', 'https://cdn.example.com/tee.jpg');
+    expect(within(card).getByRole('img', { name: 'Bottom: Dark jeans' })).toBeInTheDocument();
+    expect(within(card).getByRole('img', { name: 'Shoes: Brown boots' })).toBeInTheDocument();
+    const layers = within(card).getByRole('list', { name: 'Layers, outer to inner' });
+    expect(within(layers).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Outer Waxed jacket',
+      'Mid Oatmeal hoodie',
+      'Base Rust tee',
+    ]);
+    expect(within(card).getByText('Warm enough')).toBeInTheDocument();
+    expect(within(card).getByRole('list', { name: 'Things to check' })).toHaveTextContent('isn’t water-resistant');
     expect(within(card).getByText('Leans into chocolate brown.')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Layering plan' })).toHaveTextContent(
+      '3 layers today · feels like 31° to 39° · rain or snow likely, so wear a water-resistant outer layer · add a beanie, scarf and gloves',
+    );
     expect(screen.getByText('A waterproof jacket')).toBeInTheDocument();
 
     // Trend sources: real links only, never javascript: URLs.
     expect(screen.getByRole('link', { name: 'vogue.example.com' })).toHaveAttribute('href', 'https://www.vogue.example.com/trends');
     expect(screen.queryByRole('link', { name: /alert/ })).not.toBeInTheDocument();
+  });
+
+  it('builds outfits around a trend, using closet items that already fit it', async () => {
+    saveLocation();
+    const user = userEvent.setup();
+    const client = fakeClient();
+    window.history.replaceState(null, '', '/?view=outfits');
+    render(<App client={client} />);
+
+    await screen.findByRole('region', { name: 'Weather' });
+    await user.click(screen.getByRole('button', { name: 'Suggest outfits' }));
+    await screen.findByRole('list', { name: 'Suggested outfits' });
+    const trend = screen.getByRole('heading', { name: 'Chocolate brown' }).closest('li')!;
+    expect(within(trend).getByRole('img', { name: 'Brown boots' })).toBeInTheDocument();
+    await user.click(within(trend).getByRole('button', { name: 'Build an outfit around this' }));
+
+    expect(client.suggestOutfits).toHaveBeenLastCalledWith(
+      expect.objectContaining({ trend: 'Chocolate brown' }),
+      expect.any(AbortSignal),
+    );
+    expect(screen.getByText('Trend: Chocolate brown')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Stop focusing on Chocolate brown' }));
+    expect(screen.queryByText('Trend: Chocolate brown')).not.toBeInTheDocument();
   });
 
   it('hands missing pieces over to the shop', async () => {

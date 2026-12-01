@@ -33,11 +33,25 @@ export const WEATHER: Weather = {
   },
 };
 
-const TEE = { id: 'photo_1', category_id: 'tops', url: 'https://cdn.example.com/tee.jpg', description: 'Rust tee' };
-const BOOTS = { id: 'photo_2', category_id: 'shoes', url: 'https://cdn.example.com/boots.jpg', description: 'Brown boots' };
+const TEE = { id: 'photo_1', category_id: 'tops', url: 'https://cdn.example.com/tee.jpg', description: 'Rust tee', layer: 'base' as const };
+const BOOTS = { id: 'photo_2', category_id: 'shoes', url: 'https://cdn.example.com/boots.jpg', description: 'Brown boots', layer: 'none' as const };
+const HOODIE = { id: 'photo_3', category_id: 'tops', url: 'https://cdn.example.com/hoodie.jpg', description: 'Oatmeal hoodie', layer: 'mid' as const };
+const JACKET = { id: 'photo_4', category_id: 'outerwear', url: 'https://cdn.example.com/jacket.jpg', description: 'Waxed jacket', layer: 'outer' as const };
+const JEANS = { id: 'photo_5', category_id: 'bottoms', url: 'https://cdn.example.com/jeans.jpg', description: 'Dark jeans', layer: 'none' as const };
 
 export const OUTFITS: OutfitSuggestions = {
   weather: WEATHER,
+  layer_plan: {
+    layer_count: 3,
+    layers: ['base', 'mid', 'outer'],
+    carry_layer: false,
+    wet: true,
+    coldest_c: -1,
+    coldest_f: 31,
+    warmest_c: 4,
+    warmest_f: 39,
+    accessories: ['beanie', 'scarf', 'gloves'],
+  },
   trends: {
     season: 'Fall 2026',
     summary: 'Warm browns and soft tailoring.',
@@ -55,13 +69,24 @@ export const OUTFITS: OutfitSuggestions = {
   outfits: [
     {
       title: 'Rainy-day earth tones',
-      items: [TEE, BOOTS],
+      layers: [
+        { slot: 'base', item: TEE },
+        { slot: 'mid', item: HOODIE },
+        { slot: 'outer', item: JACKET },
+      ],
+      one_piece: null,
+      bottom: JEANS,
+      footwear: BOOTS,
+      accessories: [],
+      warmth: { score: 6, target: 7, fit: 'right' },
+      warnings: ['Rain or snow is likely and the Waxed jacket isn’t water-resistant.'],
       why_it_works: 'Boots handle the drizzle.',
       trend_connection: 'Leans into chocolate brown.',
       styling_tip: 'Roll the sleeves once.',
     },
   ],
   missing_pieces: ['A waterproof jacket'],
+  trend_matches: [{ trend: 'Chocolate brown', items: [BOOTS] }],
   skipped_items: 0,
 };
 
@@ -87,9 +112,12 @@ export const SHOPPING: ShoppingSuggestions = {
 
 export function fakeClient(overrides: Partial<ApiClient> = {}): ApiClient {
   return {
+    getConfig: vi.fn(async () => ({ ai_enabled: true, max_upload_bytes: 10485760 })),
     listCategories: vi.fn(async () => CATEGORIES),
     getCategoryPhotos: vi.fn(async (id: string) => ({ category: id, photos: [] })),
     uploadPhoto: vi.fn(),
+    addCapture: vi.fn(),
+    deletePhoto: vi.fn(async () => {}),
     getWeather: vi.fn(async () => WEATHER),
     searchPlaces: vi.fn(async () => [
       { name: 'Chicago', region: 'Illinois', country: 'United States', country_code: 'US', latitude: 41.85, longitude: -87.65 },

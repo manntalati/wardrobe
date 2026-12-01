@@ -1,7 +1,14 @@
-import type { ClothingAttributes, OutfitPlan, ShoppingPlan, TrendReport } from '../../src/ai/schemas.js';
-import type { AiClient, OutfitRequest, ShoppingRequest, TrendRequest } from '../../src/ai/types.js';
-import type { Category, CategorySummary, Photo, StoredTrendReport } from '../../src/domain.js';
 import type {
+  ClothingAttributes,
+  DetectedItems,
+  OutfitPlan,
+  ShoppingPlan,
+  TrendReport,
+} from '../../src/ai/schemas.js';
+import type { AiClient, OutfitRequest, ShoppingRequest, TrendRequest } from '../../src/ai/types.js';
+import type { Capture, Category, CategorySummary, Photo, StoredTrendReport } from '../../src/domain.js';
+import type {
+  CaptureRepository,
   CategoryRepository,
   NewPhoto,
   PhotoRepository,
@@ -41,9 +48,33 @@ export class InMemoryPhotoRepository implements PhotoRepository {
       this.failNextCreate = null;
       throw err;
     }
-    const created: Photo = { ...photo, description: null, attributes: null };
+    const created: Photo = {
+      id: photo.id,
+      categoryId: photo.categoryId,
+      url: photo.url,
+      uploadedAt: photo.uploadedAt,
+      description: null,
+      attributes: null,
+      storageKey: photo.storageKey,
+      captureId: photo.captureId ?? null,
+    };
     this.all.push(created);
+    this.cropBoxes.set(photo.id, photo.cropBox ?? null);
     return { ...created };
+  }
+
+  readonly cropBoxes = new Map<string, NewPhoto['cropBox']>();
+
+  async findById(id: string): Promise<Photo | null> {
+    const photo = this.all.find((p) => p.id === id);
+    return photo ? { ...photo } : null;
+  }
+
+  async delete(id: string): Promise<boolean> {
+    const index = this.all.findIndex((p) => p.id === id);
+    if (index === -1) return false;
+    this.all.splice(index, 1);
+    return true;
   }
 
   async listByCategoryId(categoryId: string): Promise<Photo[]> {
@@ -62,6 +93,14 @@ export class InMemoryPhotoRepository implements PhotoRepository {
   ): Promise<void> {
     const photo = this.all.find((p) => p.id === id);
     if (photo) Object.assign(photo, { description: tagging.description, attributes: tagging.attributes });
+  }
+}
+
+export class InMemoryCaptureRepository implements CaptureRepository {
+  readonly all: Capture[] = [];
+
+  async create(capture: Capture): Promise<void> {
+    this.all.push(capture);
   }
 }
 
@@ -103,6 +142,9 @@ export function attributes(overrides: Partial<ClothingAttributes> = {}): Clothin
     pattern: 'solid',
     material: 'cotton',
     role: 'top',
+    layer: 'base',
+    bulk: 'thin',
+    hooded: false,
     warmth: 'light',
     formality: 'casual',
     water_resistant: false,
@@ -129,11 +171,15 @@ export const TREND_REPORT: TrendReport = {
 /** Scriptable stand-in for Claude. Each method records its calls and returns what the test set. */
 export class FakeAiClient implements AiClient {
   describeCalls = 0;
+  detectCalls = 0;
   trendCalls: TrendRequest[] = [];
   outfitCalls: OutfitRequest[] = [];
   shoppingCalls: ShoppingRequest[] = [];
 
   describe: (callIndex: number) => ClothingAttributes | Error = () => attributes();
+  detect: () => DetectedItems | Error = () => ({
+    items: [{ box: { left: 0.1, top: 0.1, right: 0.6, bottom: 0.7 }, attributes: attributes() }],
+  });
   trends: () => { report: TrendReport; sourceUrls: string[] } | Error = () => ({
     report: TREND_REPORT,
     sourceUrls: ['https://vogue.example.com/trends'],
@@ -142,13 +188,14 @@ export class FakeAiClient implements AiClient {
     outfits: [
       {
         title: 'Easy layers',
-        item_ids: request.items.slice(0, 2).map((item) => item.id),
+        pieces: request.items.slice(0, 2).map((item, i) => ({ item_id: item.id, slot: i === 0 ? 'base' : 'mid' })),
         why_it_works: 'Light layers for a mild day.',
         trend_connection: '',
         styling_tip: 'Half-tuck the tee.',
       },
     ],
     missing_pieces: [],
+    trend_matches: [],
   });
   shopping: (request: ShoppingRequest) => { plan: ShoppingPlan; sourceUrls: string[] } | Error = () => ({
     plan: { suggestions: [] },
@@ -157,6 +204,11 @@ export class FakeAiClient implements AiClient {
 
   async describeClothing(): Promise<ClothingAttributes> {
     return unwrap(this.describe(this.describeCalls++));
+  }
+
+  async detectItems(): Promise<DetectedItems> {
+    this.detectCalls++;
+    return unwrap(this.detect());
   }
 
   async researchTrends(request: TrendRequest) {

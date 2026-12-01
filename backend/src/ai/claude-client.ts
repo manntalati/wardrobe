@@ -3,10 +3,12 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import {
   ClothingAttributesSchema,
+  DetectedItemsSchema,
   OutfitPlanSchema,
   ShoppingPlanSchema,
   TrendReportSchema,
   type ClothingAttributes,
+  type DetectedItems,
   type OutfitPlan,
   type ShoppingPlan,
   type TrendReport,
@@ -14,6 +16,7 @@ import {
 import type { AiClient, OutfitRequest, ShoppingRequest, TrendRequest } from './types.js';
 import { AiError } from './types.js';
 import {
+  DETECTION_SYSTEM_PROMPT,
   OUTFIT_SYSTEM_PROMPT,
   SHOPPING_SYSTEM_PROMPT,
   TAGGING_SYSTEM_PROMPT,
@@ -48,6 +51,21 @@ export class ClaudeAiClient implements AiClient {
           source: { type: 'base64', media_type: image.mediaType, data: image.data.toString('base64') },
         },
         { type: 'text', text: 'Describe this item.' },
+      ],
+    });
+  }
+
+  async detectItems(image: { data: Buffer; mediaType: 'image/jpeg' }): Promise<DetectedItems> {
+    return this.parse({
+      system: DETECTION_SYSTEM_PROMPT,
+      effort: 'medium',
+      schema: DetectedItemsSchema,
+      content: [
+        {
+          type: 'image',
+          source: { type: 'base64', media_type: image.mediaType, data: image.data.toString('base64') },
+        },
+        { type: 'text', text: 'Find and describe every wearable item in this photo.' },
       ],
     });
   }

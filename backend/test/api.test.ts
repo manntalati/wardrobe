@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { buildTestApp } from './support/build-app.js';
@@ -18,24 +19,27 @@ describe('POST /api/photos', () => {
     expect(res.body).toEqual({
       id: 'photo_123',
       category_id: 'tops',
-      url: 'https://storage.example.com/photos/photo_123.png',
+      url: 'https://storage.example.com/photos/photo_123.webp',
       uploaded_at: '2026-11-30T18:32:00.000Z',
+      description: null,
     });
-    expect(storage.files.get('photos/photo_123.png')).toEqual({ body: PNG_1X1, contentType: 'image/png' });
-    expect(photos.all).toHaveLength(1);
+    expect(storage.files.get('photos/photo_123.webp')?.contentType).toBe('image/webp');
+    expect(photos.all[0]).toMatchObject({ id: 'photo_123', storageKey: 'photos/photo_123.webp' });
   });
 
-  it('uses the sniffed image type, not the client-supplied one', async () => {
-    const { app, storage } = buildTestApp();
+  it('stores every photo in the same square item format', async () => {
+    const { app, storage } = buildTestApp({ ai: null });
+    const wide = await sharp({ create: { width: 600, height: 200, channels: 3, background: '#335577' } }).jpeg().toBuffer();
 
-    const res = await request(app)
+    await request(app)
       .post('/api/photos')
       .field('category_id', 'tops')
-      .attach('file', PNG_1X1, { filename: 'shirt.jpg', contentType: 'image/jpeg' });
+      .attach('file', wide, { filename: 'scarf.png', contentType: 'image/png' })
+      .expect(201);
 
-    expect(res.status).toBe(201);
-    expect(res.body.url).toMatch(/\.png$/);
-    expect([...storage.files.values()][0]?.contentType).toBe('image/png');
+    const stored = [...storage.files.values()][0]!;
+    expect(stored.contentType).toBe('image/webp');
+    expect(await sharp(stored.body).metadata()).toMatchObject({ format: 'webp', width: 1024, height: 1024 });
   });
 
   it('returns 400 when the file is missing', async () => {
@@ -93,6 +97,19 @@ describe('POST /api/photos', () => {
 
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('unsupported_file_type');
+  });
+
+  it('explains that HEIC photos need converting', async () => {
+    const { app } = buildTestApp({ ai: null });
+    const heic = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypheic', 'latin1'), Buffer.alloc(16)]);
+
+    const res = await request(app)
+      .post('/api/photos')
+      .field('category_id', 'tops')
+      .attach('file', heic, { filename: 'IMG_0001.HEIC', contentType: 'image/heic' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('heic_not_supported');
   });
 
   it('returns 400 for an empty file', async () => {
@@ -194,13 +211,13 @@ describe('GET /api/categories/:id/photos', () => {
       photos: [
         {
           id: 'photo_125',
-          url: 'https://storage.example.com/photos/photo_125.png',
+          url: 'https://storage.example.com/photos/photo_125.webp',
           uploaded_at: '2026-11-30T18:03:00.000Z',
           description: null,
         },
         {
           id: 'photo_123',
-          url: 'https://storage.example.com/photos/photo_123.png',
+          url: 'https://storage.example.com/photos/photo_123.webp',
           uploaded_at: '2026-11-30T18:01:00.000Z',
           description: null,
         },

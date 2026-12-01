@@ -36,4 +36,11 @@ export function detectImageType(data: Buffer): ImageType | null {
   return null;
 }
 
+const HEIC_BRANDS = new Set(['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'mif1', 'msf1']);
+
+/** True for HEIC/HEIF files (the iPhone camera default), which browsers can't display. */
+export function isHeic(data: Buffer): boolean {
+  return data.length >= 12 && data.toString('latin1', 4, 8) === 'ftyp' && HEIC_BRANDS.has(data.toString('latin1', 8, 12));
+}
+
 export const SUPPORTED_IMAGE_FORMATS = 'JPEG, PNG, GIF, WebP or AVIF';
